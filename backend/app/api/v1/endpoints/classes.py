@@ -167,11 +167,12 @@ async def get_class_detail(
             elif s.group != group:
                 continue
 
+        from backend.app.api.v1.endpoints.assessments import assessment_matches_student
+
         matched_ids = [
             a.code.lower()
             for a in all_assessments
-            if a.gradeLevel == class_group.gradeLevel
-            and (getattr(a, "targetGroup", "all") in ("all", None, s.group))
+            if assessment_matches_student(a, class_group.gradeLevel, s.classGroupId, s.group)
         ]
 
         students_list.append({

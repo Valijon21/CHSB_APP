@@ -88,6 +88,10 @@ export class RealTeacherRepository implements TeacherRepository {
       questionCount: a.totalQuestions || fallback?.totalQuestions || 15,
       maxScore: a.maxScore || fallback?.maxScore || 40,
       targetGroup: a.targetGroup || fallback?.targetGroup || 'all',
+      targetClassIds: Array.isArray(a.targetClassIds)
+        ? a.targetClassIds
+        : (fallback?.targetClassIds || []),
+      targetClassNames: Array.isArray(a.targetClassNames) ? a.targetClassNames : [],
       hasPdf: Boolean(a.hasPdf),
       sourcePdfName: a.sourcePdfName || undefined,
       sourcePdfUrl: a.sourcePdfUrl || undefined,

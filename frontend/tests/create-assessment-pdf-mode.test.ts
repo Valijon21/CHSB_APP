@@ -118,4 +118,68 @@ describe('CreateAssessmentModal Original PDF Mode', () => {
     expect((emittedUpdate![0]![0] as { id: string; input: { title: string } }).id).toBe('asm-1');
     expect((emittedUpdate![0]![0] as { id: string; input: { title: string } }).input.title).toBe('Yangilangan nom');
   });
+
+  it('supports 25-ball Algebra/Math BSB preset with descriptors and specific class targeting', async () => {
+    const { createPinia, setActivePinia } = await import('pinia');
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const { useTeacherStore } = await import('@/features/teacher/teacherStore');
+    const teacherStore = useTeacherStore();
+    teacherStore.addClass({
+      id: 'cls-10-a',
+      schoolId: 'sch-1',
+      tenantId: 'tenant-1',
+      name: '10-A sinf',
+      grade: 10,
+      academicYear: '2026-2027',
+      studentCount: 25,
+    });
+    teacherStore.addClass({
+      id: 'cls-10-b',
+      schoolId: 'sch-1',
+      tenantId: 'tenant-1',
+      name: '10-B sinf',
+      grade: 10,
+      academicYear: '2026-2027',
+      studentCount: 24,
+    });
+
+    const wrapper = mount(CreateAssessmentModal, {
+      props: { isOpen: true },
+      global: { plugins: [pinia] },
+    });
+
+    // Select Grade 10 and BSB
+    const gradeSelect = wrapper.findAll('select')[1]!;
+    await gradeSelect.setValue('10');
+    const typeSelect = wrapper.findAll('select')[2]!;
+    await typeSelect.setValue('BSB');
+
+    // Pick ONLY 10-A sinf
+    const btn10A = wrapper.findAll('button').find((b) => b.text().includes('10-A sinf'));
+    expect(btn10A).toBeDefined();
+    await btn10A!.trigger('click');
+
+    // Switch to 25-ball Algebra/Mat preset
+    const btn25 = wrapper.findAll('button').find((b) => b.text().includes('25 ball (Algebra/Mat)'));
+    expect(btn25).toBeDefined();
+    await btn25!.trigger('click');
+
+    const { input } = attachPdfToWrapper(wrapper, '8-9-algebra-3bsb.pdf');
+    await input.trigger('change');
+    await wrapper.find('form').trigger('submit');
+
+    const emitted = wrapper.emitted('create');
+    expect(emitted).toBeTruthy();
+    const payload = emitted![0]![0] as {
+      maxScore: number;
+      targetClassIds: string[];
+      questions: Array<{ points: number; rubric?: unknown[] }>;
+    };
+    expect(payload.maxScore).toBe(25);
+    expect(payload.targetClassIds).toEqual(['cls-10-a']);
+    expect(payload.questions.length).toBe(5);
+    expect(payload.questions.reduce((s, q) => s + q.points, 0)).toBe(25);
+    expect(Array.isArray(payload.questions[0]!.rubric)).toBe(true);
+  });
 });

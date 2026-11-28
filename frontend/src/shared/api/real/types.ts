@@ -88,6 +88,8 @@ export interface BackendAssessmentItem {
   totalQuestions: number;
   maxScore: number;
   targetGroup?: string;
+  targetClassIds?: string[];
+  targetClassNames?: string[];
   hasPdf?: boolean;
   sourcePdfName?: string;
   sourcePdfSize?: number;

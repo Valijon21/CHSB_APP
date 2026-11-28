@@ -194,8 +194,8 @@ describe('TASK-DAT.5-7: UI/UX Audit and Polish Under Rich Enterprise Dataset', (
       const printBtn = wrapper.find('button[aria-label="Chop etish oldidan A4 formatda ko\'rish"]');
       expect(printBtn.exists()).toBe(true);
 
-      // Verify CSV export button exists
-      const csvBtn = wrapper.find('button[aria-label="Excel va CSV formatida yuklab olish"]');
+      // Verify XLS export button exists
+      const csvBtn = wrapper.find('button[aria-label="Excel (.xls) formatida yuklab olish"]');
       expect(csvBtn.exists()).toBe(true);
     });
   });

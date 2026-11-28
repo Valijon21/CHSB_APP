@@ -135,7 +135,7 @@ describe('TASK-EM.6: eMaktab UI Components', () => {
     await copyBtn!.trigger('click');
     expect(wrapper.emitted('copy-clipboard')).toBeTruthy();
 
-    const downloadBtn = wrapper.findAll('button').find((b) => b.text().includes('CSV Yuklab olish'));
+    const downloadBtn = wrapper.findAll('button').find((b) => b.text().includes('XLS Yuklab olish'));
     await downloadBtn!.trigger('click');
     expect(wrapper.emitted('download-csv')).toBeTruthy();
   });

@@ -17,6 +17,7 @@ _REQUIRED_COLUMNS: list[tuple[str, str, str, str]] = [
     ("students", "group", "TEXT DEFAULT '1-guruh'", "TEXT DEFAULT '1-guruh'"),
     ("students", "emaktab_id", "TEXT", "TEXT"),
     ("assessments", "target_group", "TEXT DEFAULT 'all'", "TEXT DEFAULT 'all'"),
+    ("assessments", "target_class_ids", "TEXT DEFAULT '[]'", "TEXT DEFAULT '[]'"),
     ("assessments", "subject_code", "TEXT", "TEXT"),
     ("assessments", "quarter", "INTEGER NOT NULL DEFAULT 1", "INTEGER NOT NULL DEFAULT 1"),
     ("assessments", "academic_year", "TEXT NOT NULL DEFAULT '2026-2027'", "TEXT NOT NULL DEFAULT '2026-2027'"),

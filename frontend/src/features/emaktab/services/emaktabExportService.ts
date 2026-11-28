@@ -1,4 +1,5 @@
 import type { StudentMatchPair } from '../../../entities/emaktab/model';
+import { buildXlsBytes, type XlsRow } from '../../../shared/utils/xlsExport';
 
 export interface AssessmentExportMeta {
   subjectName?: string;
@@ -7,43 +8,18 @@ export interface AssessmentExportMeta {
   quarter?: number;
 }
 
-/**
- * eMaktab tizimi uchun standart CSV formatini shakllantiradi.
- * UTF-8 BOM (\uFEFF) bilan boshlanadi, shunda MS Excel va boshqa dasturlarda
- * o'zbek harflari (o‘, g‘, sh, ch) to'g'ri ochiladi.
- */
-export function generateEmaktabCsv(
-  pairs: StudentMatchPair[],
-  meta?: AssessmentExportMeta
-): string {
-  const BOM = '\uFEFF';
-  const rows: string[] = [];
+const EMAKTAB_EXPORT_HEADERS = [
+  'T/r',
+  'eMaktab ID',
+  "O'quvchi F.I.SH",
+  'CHSB Balli',
+  'Foiz',
+  'eMaktab Bahosi (5)',
+  'Holati',
+];
 
-  // Metadata izohlari (ixtiyoriy)
-  if (meta?.subjectName || meta?.className) {
-    const metaParts: string[] = [];
-    if (meta.className) metaParts.push(`Sinf: ${meta.className}`);
-    if (meta.subjectName) metaParts.push(`Fan: ${meta.subjectName}`);
-    if (meta.quarter) metaParts.push(`Chorak: ${meta.quarter}`);
-    if (meta.date) metaParts.push(`Sana: ${meta.date}`);
-    rows.push(`# ${metaParts.join(' | ')}`);
-  }
-
-  // Ustunlar sarlavhasi
-  rows.push(
-    [
-      'T/r',
-      'eMaktab ID',
-      "O'quvchi F.I.SH",
-      'CHSB Balli',
-      'Foiz',
-      'eMaktab Bahosi (5)',
-      'Holati',
-    ]
-      .map(escapeCsvValue)
-      .join(',')
-  );
-
+function buildEmaktabDataRows(pairs: StudentMatchPair[]): XlsRow[] {
+  const dataRows: XlsRow[] = [];
   let fallbackIndex = 1;
 
   for (const pair of pairs) {
@@ -54,13 +30,13 @@ export function generateEmaktabCsv(
 
     let scoreStr = '-';
     let percentageStr = '-';
-    let gradeStr = '';
+    let gradeVal: string | number = '';
     let statusNote = "Qatnashmadi (sababsiz)";
 
     if (pair.chsbCandidate && pair.chsbCandidate.status === 'submitted') {
       scoreStr = `${pair.chsbCandidate.score}/${pair.chsbCandidate.maxScore}`;
       percentageStr = `${pair.chsbCandidate.percentage}%`;
-      gradeStr = pair.finalGrade5 !== null ? String(pair.finalGrade5) : '';
+      gradeVal = pair.finalGrade5 !== null ? pair.finalGrade5 : '';
       statusNote =
         pair.status === 'exact'
           ? "100% mos (Topshirdi)"
@@ -71,19 +47,73 @@ export function generateEmaktabCsv(
       statusNote = 'Qatnashmadi (sababli)';
     }
 
-    rows.push(
-      [
-        String(orderIndex),
-        emaktabId,
-        fullName,
-        scoreStr,
-        percentageStr,
-        gradeStr,
-        statusNote,
-      ]
-        .map(escapeCsvValue)
-        .join(',')
-    );
+    dataRows.push([
+      orderIndex,
+      emaktabId,
+      fullName,
+      scoreStr,
+      percentageStr,
+      gradeVal,
+      statusNote,
+    ]);
+  }
+
+  return dataRows;
+}
+
+/**
+ * eMaktab XLS (.xls) eksporti uchun jadval qatorlarini shakllantiradi.
+ */
+export function buildEmaktabXlsRows(
+  pairs: StudentMatchPair[],
+  meta?: AssessmentExportMeta
+): XlsRow[] {
+  const rows: XlsRow[] = [];
+  if (meta?.subjectName || meta?.className) {
+    const metaParts: string[] = [];
+    if (meta.className) metaParts.push(`Sinf: ${meta.className}`);
+    if (meta.subjectName) metaParts.push(`Fan: ${meta.subjectName}`);
+    if (meta.quarter) metaParts.push(`Chorak: ${meta.quarter}`);
+    if (meta.date) metaParts.push(`Sana: ${meta.date}`);
+    rows.push([metaParts.join(' | ')]);
+  }
+  rows.push(EMAKTAB_EXPORT_HEADERS);
+  rows.push(...buildEmaktabDataRows(pairs));
+  return rows;
+}
+
+/**
+ * eMaktab uchun haqiqiy Excel (.xls / BIFF8) binary faylini yaratadi.
+ */
+export function generateEmaktabXls(
+  pairs: StudentMatchPair[],
+  meta?: AssessmentExportMeta
+): Uint8Array {
+  return buildXlsBytes(buildEmaktabXlsRows(pairs, meta), 'eMaktab Baholar');
+}
+
+/**
+ * eMaktab tizimi uchun standart CSV formatini shakllantiradi (moslik uchun saqlangan).
+ */
+export function generateEmaktabCsv(
+  pairs: StudentMatchPair[],
+  meta?: AssessmentExportMeta
+): string {
+  const BOM = '\uFEFF';
+  const rows: string[] = [];
+
+  if (meta?.subjectName || meta?.className) {
+    const metaParts: string[] = [];
+    if (meta.className) metaParts.push(`Sinf: ${meta.className}`);
+    if (meta.subjectName) metaParts.push(`Fan: ${meta.subjectName}`);
+    if (meta.quarter) metaParts.push(`Chorak: ${meta.quarter}`);
+    if (meta.date) metaParts.push(`Sana: ${meta.date}`);
+    rows.push(`# ${metaParts.join(' | ')}`);
+  }
+
+  rows.push(EMAKTAB_EXPORT_HEADERS.map(escapeCsvValue).join(','));
+  for (const dataRow of buildEmaktabDataRows(pairs)) {
+    rows.push(dataRow.map((v) => escapeCsvValue(String(v ?? ''))).join(','));
   }
 
   return BOM + rows.join('\r\n');
@@ -164,21 +194,47 @@ export interface QuarterJournalExportRow {
   note?: string;
 }
 
+const QUARTER_JOURNAL_HEADERS = ['№', 'F.I.Sh.', 'eMaktab ID', 'FB (10)', 'BSB (50)', 'ChSB (40)', 'Jami (100)', 'Baho', 'Izoh'];
+
+export function buildQuarterJournalXlsRows(rows: QuarterJournalExportRow[]): XlsRow[] {
+  const xlsRows: XlsRow[] = [QUARTER_JOURNAL_HEADERS];
+  rows.forEach((r, idx) => {
+    const clean = (val: string | number | null | undefined): string | number => {
+      if (val === null || val === undefined || val === '') return '';
+      if (typeof val === 'number') return val;
+      return String(val).replace(/[\r\n]+/g, ' ').trim();
+    };
+    xlsRows.push([
+      r.orderIndex || idx + 1,
+      clean(r.studentName),
+      clean(r.emaktabId),
+      clean(r.formativeScore),
+      clean(r.bsbScore),
+      clean(r.chsbScore),
+      clean(r.totalScore100),
+      clean(r.grade5),
+      clean(r.note),
+    ]);
+  });
+  return xlsRows;
+}
+
+export function generateQuarterJournalXls(rows: QuarterJournalExportRow[]): Uint8Array {
+  return buildXlsBytes(buildQuarterJournalXlsRows(rows), 'Choraklik Jurnal');
+}
+
 /**
  * Maktab va eMaktab choraklik jurnali bilan to'liq mos UTF-8 BOM nuqtali vergul (;) CSV eksporti.
  * Ustunlar: №;F.I.Sh.;eMaktab ID;FB (10);BSB (50);ChSB (40);Jami (100);Baho;Izoh
  */
 export function generateQuarterJournalCsv(rows: QuarterJournalExportRow[]): string {
   const BOM = '\uFEFF';
-  const lines: string[] = [
-    ['№', 'F.I.Sh.', 'eMaktab ID', 'FB (10)', 'BSB (50)', 'ChSB (40)', 'Jami (100)', 'Baho', 'Izoh'].join(';'),
-  ];
+  const lines: string[] = [QUARTER_JOURNAL_HEADERS.join(';')];
 
   rows.forEach((r, idx) => {
     const clean = (val: string | number | null | undefined): string => {
       if (val === null || val === undefined || val === '') return '';
-      const s = String(val).replace(/;/g, ',').replace(/[\r\n]+/g, ' ').trim();
-      return s;
+      return String(val).replace(/;/g, ',').replace(/[\r\n]+/g, ' ').trim();
     };
     lines.push(
       [

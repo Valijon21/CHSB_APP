@@ -3,6 +3,7 @@ import { ref, toRef, computed, watch } from 'vue';
 import { useModalA11y } from '../../../shared/composables/useModalA11y';
 import { getActivePinia } from 'pinia';
 import { useOrganizationStore } from '../../organization/store/organizationStore';
+import { useTeacherStore } from '../teacherStore';
 import type { AssessmentSummary, CreateAssessmentInput } from '../../../entities/assessment/model';
 import { getBsbStandardByGrade } from '../../../entities/assessment/officialBsbData';
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 const isEditMode = computed(() => Boolean(props.editAssessment));
 
 const orgStore = getActivePinia() ? useOrganizationStore() : null;
+const teacherStore = getActivePinia() ? useTeacherStore() : null;
 
 const availableSubjects = computed(() => {
   if (orgStore?.subjects && orgStore.subjects.length > 0) {
@@ -32,6 +34,7 @@ const availableSubjects = computed(() => {
   }
   return [
     'Matematika',
+    'Algebra',
     'Informatika va AT',
     'Fizika',
     'Kimyo',
@@ -47,6 +50,8 @@ interface BsbPdfTaskConfig {
   number: number;
   points: number;
   subCount: number;
+  expectedAnswer?: string;
+  descriptorNote?: string;
 }
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
@@ -63,8 +68,28 @@ const durationMinutes = ref<number>(40);
 const totalQuestions = ref<number>(15);
 const maxScore = ref<number>(40);
 const targetGroup = ref<string>('all');
+const targetClassIds = ref<string[]>([]);
 const errorMessage = ref<string | null>(null);
 const isSubmitting = ref<boolean>(false);
+
+const classesForSelectedGrade = computed(() => {
+  const all = teacherStore?.classes || [];
+  return all.filter((c) => Number(c.grade) === Number(gradeLevel.value));
+});
+
+function toggleTargetClass(classId: string) {
+  if (targetClassIds.value.includes(classId)) {
+    targetClassIds.value = targetClassIds.value.filter((id) => id !== classId);
+  } else {
+    targetClassIds.value = [...targetClassIds.value, classId];
+  }
+  autoGenerateTitle();
+}
+
+function selectAllClassesForGrade() {
+  targetClassIds.value = [];
+  autoGenerateTitle();
+}
 
 // Question creation mode: Original Split-PDF mode is primary (no fake auto-generated questions)
 const questionMode = ref<'pdf' | 'custom'>('pdf');
@@ -159,7 +184,7 @@ function fillDefaultAnswerKeys(letter: string = 'A') {
 
 function addBsbTaskRow() {
   const nextNum = bsbPdfTasks.value.length + 1;
-  bsbPdfTasks.value.push({ number: nextNum, points: 5, subCount: 0 });
+  bsbPdfTasks.value.push({ number: nextNum, points: 5, subCount: 0, expectedAnswer: '', descriptorNote: '' });
   totalQuestions.value = bsbPdfTasks.value.length;
 }
 
@@ -172,6 +197,25 @@ function removeBsbTaskRow(idx: number) {
   totalQuestions.value = bsbPdfTasks.value.length;
 }
 
+function setBsbTotalScale(targetMax: 25 | 50) {
+  assessmentType.value = 'BSB';
+  maxScore.value = targetMax;
+  if (targetMax === 25) {
+    bsbPdfTasks.value = [
+      { number: 1, points: 4, subCount: 2, expectedAnswer: '', descriptorNote: 'Har bir to‘g‘ri javob / hisob uchun 2 balldan' },
+      { number: 2, points: 6, subCount: 0, expectedAnswer: '', descriptorNote: 'Yechim bosqichlari va yakuniy qiymat' },
+      { number: 3, points: 4, subCount: 2, expectedAnswer: '', descriptorNote: 'Soddalashtirish / tenglama bosqichlari' },
+      { number: 4, points: 4, subCount: 0, expectedAnswer: '', descriptorNote: 'Oraliq / ko‘paytuvchilarga ajratish' },
+      { number: 5, points: 7, subCount: 0, expectedAnswer: '', descriptorNote: 'To‘liq asoslangan yechim va xulosa' },
+    ];
+    totalQuestions.value = 5;
+  } else {
+    bsbPdfTasks.value = buildDefaultBsbTasks(5, 50);
+    totalQuestions.value = 5;
+  }
+  autoGenerateTitle();
+}
+
 function loadOfficialBsbSheet() {
   applyBsbStandard();
   const std = getBsbStandardByGrade(gradeLevel.value);
@@ -179,6 +223,8 @@ function loadOfficialBsbSheet() {
     number: q.order || idx + 1,
     points: q.points,
     subCount: q.subQuestions ? q.subQuestions.length : 0,
+    expectedAnswer: '',
+    descriptorNote: q.rubricCriteria?.map((r) => `${r.criterion}: ${r.guideline}`).join('; ') || '',
   }));
   totalQuestions.value = bsbPdfTasks.value.length;
 }
@@ -308,35 +354,43 @@ Javob: B`;
   totalQuestions.value = 3;
 }
 
-function applyBsbStandard(grade?: number) {
+function applyBsbStandard(grade?: number, preferredMax?: 25 | 50) {
   assessmentType.value = 'BSB';
   const g = grade ?? Number(gradeLevel.value);
   gradeLevel.value = g;
   const std = getBsbStandardByGrade(g);
-  const nextMax = g <= 7 ? 25 : 50;
+  const nextMax = preferredMax ?? (g <= 7 ? 25 : (maxScore.value === 25 ? 25 : 50));
   maxScore.value = nextMax;
+  if (nextMax === 25 && g > 7) {
+    setBsbTotalScale(25);
+    return;
+  }
   totalQuestions.value = std.sampleQuestions.length || 5;
   bsbPdfTasks.value = std.sampleQuestions.map((q, idx) => ({
     number: q.order || idx + 1,
     points: q.points,
     subCount: q.subQuestions ? q.subQuestions.length : 0,
+    expectedAnswer: '',
+    descriptorNote: q.rubricCriteria?.map((r) => `${r.criterion}: ${r.guideline}`).join('; ') || '',
   }));
   durationMinutes.value = 40;
-  title.value = `${subject.value}, ${g}-sinf. ${quarter.value}-BSB (Rasmiy ${maxScore.value} ball mezon)`;
+  title.value = `${subject.value}, ${g}-sinf. ${quarter.value}-BSB (${maxScore.value} ball mezon)`;
 }
 
 function onAssessmentTypeChange() {
   if (assessmentType.value === 'BSB' || assessmentType.value === 'PROJECT') {
     const g = Number(gradeLevel.value);
-    const nextMax = g <= 7 ? 25 : 50;
+    const nextMax = maxScore.value === 25 || maxScore.value === 50 ? maxScore.value : (g <= 7 ? 25 : 50);
     maxScore.value = nextMax;
     const std = getBsbStandardByGrade(g);
     totalQuestions.value = std.sampleQuestions.length || 5;
-    bsbPdfTasks.value = std.sampleQuestions.length
+    bsbPdfTasks.value = std.sampleQuestions.length && nextMax === std.maxScore
       ? std.sampleQuestions.map((q, idx) => ({
           number: q.order || idx + 1,
           points: q.points,
           subCount: q.subQuestions ? q.subQuestions.length : 0,
+          expectedAnswer: '',
+          descriptorNote: '',
         }))
       : buildDefaultBsbTasks(totalQuestions.value, nextMax);
   } else {
@@ -347,6 +401,7 @@ function onAssessmentTypeChange() {
 }
 
 function onGradeChange() {
+  targetClassIds.value = [];
   if (assessmentType.value === 'BSB' || assessmentType.value === 'PROJECT') {
     applyBsbStandard();
   } else {
@@ -369,7 +424,11 @@ function autoGenerateTitle() {
         : assessmentType.value === 'PROJECT'
           ? `${quarter.value}-chorak Loyiha ishi`
           : `${quarter.value}-ChSB`;
-    title.value = `${subject.value}, ${gradeLevel.value}-sinf. ${label}`;
+    const selectedClassNames = classesForSelectedGrade.value
+      .filter((c) => targetClassIds.value.includes(c.id))
+      .map((c) => c.name);
+    const classScopeLabel = selectedClassNames.length > 0 ? selectedClassNames.join(', ') : `${gradeLevel.value}-sinf`;
+    title.value = `${subject.value}, ${classScopeLabel}. ${label}`;
   }
 }
 
@@ -386,16 +445,35 @@ function buildBsbQuestionsPayload(): CreateAssessmentInput['questions'] {
           points: idx === subCount - 1
             ? Math.max(0.5, Math.round((Number(task.points) - perSub * (subCount - 1)) * 10) / 10)
             : perSub,
+          rubric: task.descriptorNote?.trim() || undefined,
         }))
+      : undefined;
+
+    const pts = Number(task.points) || 5;
+    const expected = task.expectedAnswer?.trim() || '';
+    const descriptor = task.descriptorNote?.trim() || '';
+    const rubric = expected || descriptor
+      ? [
+          {
+            id: `rub-${task.number}`,
+            criterion: expected ? `Javob: ${expected}` : `${task.number}-topshiriq baholash mezoni`,
+            fullScore: pts,
+            partialScore: Math.round((pts / 2) * 10) / 10,
+            zeroScore: 0,
+            guideline: descriptor || `To'g'ri javob: ${expected}`,
+          },
+        ]
       : undefined;
 
     return {
       prompt: `${task.number}-topshiriq (Chap tomondagi asl PDF hujjatga qarang)`,
       options: [],
-      correctOptionId: '',
-      points: Number(task.points) || 5,
+      correctOptionId: expected,
+      points: pts,
       taskType: hasSubs ? 'subquestions' : 'open_text',
       subQuestions,
+      rubric,
+      expectedAnswer: expected || undefined,
     };
   });
 }
@@ -441,6 +519,7 @@ function handleSubmit() {
         durationMinutes: Number(durationMinutes.value),
         maxScore: Number(maxScore.value),
         targetGroup: targetGroup.value,
+        targetClassIds: targetClassIds.value,
         answerKey: finalAnswerKey,
         pdfFile: selectedPdfFile.value || undefined,
       },
@@ -500,6 +579,7 @@ function handleSubmit() {
     totalQuestions: Number(totalQuestions.value),
     maxScore: Number(maxScore.value),
     targetGroup: targetGroup.value,
+    targetClassIds: targetClassIds.value,
     answerKey: finalAnswerKey,
     allowPdfTemplate,
     pdfFile: finalPdfFile,
@@ -527,6 +607,7 @@ watch(
       totalQuestions.value = editItem.questionCount;
       maxScore.value = editItem.maxScore;
       targetGroup.value = editItem.targetGroup || 'all';
+      targetClassIds.value = Array.isArray(editItem.targetClassIds) ? [...editItem.targetClassIds] : [];
       questionMode.value = 'pdf';
       activeTab.value = 'params';
       selectedPdfFile.value = null;
@@ -550,6 +631,7 @@ function resetForm() {
   totalQuestions.value = 15;
   maxScore.value = 40;
   targetGroup.value = 'all';
+  targetClassIds.value = [];
   activeTab.value = 'params';
   questionMode.value = 'pdf';
   customQuestionsText.value = '';
@@ -661,17 +743,27 @@ function resetForm() {
             </div>
 
             <div>
-              <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center justify-between mb-1 gap-1.5">
                 <label class="font-bold text-slate-700 dark:text-slate-300">Sinf darajasi *</label>
-                <button
-                  type="button"
-                  @click="applyBsbStandard()"
-                  class="text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer flex items-center gap-1"
-                  title="Rasmiy Vazirlik mezonini avtomatik sozlash"
-                >
-                  <span>🏛️</span>
-                  <span>BSB mezonini qo‘llash ({{ Number(gradeLevel) <= 7 ? '25 ball' : '50 ball' }})</span>
-                </button>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    @click="applyBsbStandard(Number(gradeLevel), 25)"
+                    class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
+                    title="25 ballik BSB mezonini qo‘llash (Algebra/Matematika/5-7-sinf)"
+                  >
+                    📐 25b BSB
+                  </button>
+                  <span class="text-slate-300 dark:text-slate-600">|</span>
+                  <button
+                    type="button"
+                    @click="applyBsbStandard(Number(gradeLevel), 50)"
+                    class="text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    title="50 ballik BSB mezonini qo‘llash"
+                  >
+                    🏛️ 50b BSB
+                  </button>
+                </div>
               </div>
               <select
                 v-model="gradeLevel"
@@ -731,6 +823,52 @@ function resetForm() {
                 placeholder="Masalan: Informatika va AT, 9-sinf. 1-ChSB"
                 class="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-medium"
               />
+            </div>
+          </div>
+
+          <!-- Aniq Sinflarga Biriktirish (masalan 10-A, 10-B) -->
+          <div class="p-3 bg-indigo-50/50 dark:bg-indigo-950/20 rounded-xl border border-indigo-200/70 dark:border-indigo-800/60 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label class="font-bold text-slate-700 dark:text-slate-200 text-xs">
+                Aniq sinf(lar)ni tanlash ({{ gradeLevel }}-sinflar):
+              </label>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                Roster kodi orqali faqat tanlangan sinf o'quvchilari topshiradi
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                @click="selectAllClassesForGrade"
+                :class="[
+                  'px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer',
+                  targetClassIds.length === 0
+                    ? 'border-indigo-700 bg-indigo-700 text-white shadow-xs'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                ]"
+              >
+                Barcha {{ gradeLevel }}-sinflar
+              </button>
+
+              <button
+                v-for="cls in classesForSelectedGrade"
+                :key="cls.id"
+                type="button"
+                @click="toggleTargetClass(cls.id)"
+                :class="[
+                  'px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer',
+                  targetClassIds.includes(cls.id)
+                    ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-teal-400'
+                ]"
+              >
+                {{ targetClassIds.includes(cls.id) ? '✓ ' : '' }}{{ cls.name }}
+              </button>
+
+              <span v-if="classesForSelectedGrade.length === 0" class="text-[11px] text-slate-500 dark:text-slate-400 italic">
+                ({{ gradeLevel }}-sinf uchun alohida sinflar hali qo'shilmagan — Sinflar sahifasidan qo'shing)
+              </span>
             </div>
           </div>
 
@@ -1020,10 +1158,34 @@ function resetForm() {
                     O'ng panel: {{ assessmentType }} Topshiriqlar varaqasi ({{ bsbPdfTasks.length }} ta topshiriq • {{ bsbTotalPoints }} ball)
                   </h4>
                   <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                    PDF dagi har bir topshiriq uchun yozma javob katakchalari (va a, b, c, d bandlari) sonini sozlang
+                    25 yoki 50 ballik mezonni tanlang, bandlar soni (`a, b`), javob va deskriptor mezonini kiriting
                   </p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    @click="setBsbTotalScale(25)"
+                    :class="[
+                      'px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer',
+                      maxScore === 25
+                        ? 'bg-indigo-700 text-white border-indigo-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+                    ]"
+                  >
+                    📐 25 ball (Algebra/Mat)
+                  </button>
+                  <button
+                    type="button"
+                    @click="setBsbTotalScale(50)"
+                    :class="[
+                      'px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer',
+                      maxScore === 50
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+                    ]"
+                  >
+                    50 ball
+                  </button>
                   <button
                     type="button"
                     @click="loadOfficialBsbSheet"
@@ -1041,50 +1203,67 @@ function resetForm() {
                 </div>
               </div>
 
-              <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
                 <div
                   v-for="(task, tIdx) in bsbPdfTasks"
                   :key="task.number"
-                  class="grid grid-cols-12 items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  class="p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2"
                 >
-                  <span class="col-span-4 font-bold text-slate-800 dark:text-slate-200">
-                    {{ task.number }}-topshiriq
-                  </span>
-                  <div class="col-span-3 flex items-center gap-1">
+                  <div class="grid grid-cols-12 items-center gap-2">
+                    <span class="col-span-4 font-bold text-slate-800 dark:text-slate-200">
+                      {{ task.number }}-topshiriq
+                    </span>
+                    <div class="col-span-3 flex items-center gap-1">
+                      <input
+                        v-model.number="task.points"
+                        type="number"
+                        min="1"
+                        max="50"
+                        step="0.5"
+                        :aria-label="`${task.number}-topshiriq balli`"
+                        class="w-full p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-mono text-xs"
+                      />
+                      <span class="text-[11px] text-slate-400">b</span>
+                    </div>
+                    <div class="col-span-4">
+                      <select
+                        v-model.number="task.subCount"
+                        :aria-label="`${task.number}-topshiriq bandlari`"
+                        class="w-full p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px]"
+                      >
+                        <option :value="0">Ochiq javob</option>
+                        <option :value="2">2 band (a, b)</option>
+                        <option :value="3">3 band (a, b, c)</option>
+                        <option :value="4">4 band (a, b, c, d)</option>
+                        <option :value="5">5 band (a..e)</option>
+                      </select>
+                    </div>
+                    <div class="col-span-1 text-right">
+                      <button
+                        type="button"
+                        @click="removeBsbTaskRow(tIdx)"
+                        :disabled="bsbPdfTasks.length <= 1"
+                        title="O'chirish"
+                        class="text-rose-500 hover:text-rose-700 disabled:opacity-30 font-bold cursor-pointer px-1"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     <input
-                      v-model.number="task.points"
-                      type="number"
-                      min="1"
-                      max="50"
-                      step="0.5"
-                      :aria-label="`${task.number}-topshiriq balli`"
-                      class="w-full p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-mono text-xs"
+                      v-model="task.expectedAnswer"
+                      type="text"
+                      placeholder="Javob (masalan: 1) -372; 2) 25,8 yoki 3 < x < 4)"
+                      class="w-full p-1.5 rounded border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-200 text-[11px]"
                     />
-                    <span class="text-[11px] text-slate-400">b</span>
-                  </div>
-                  <div class="col-span-4">
-                    <select
-                      v-model.number="task.subCount"
-                      :aria-label="`${task.number}-topshiriq bandlari`"
-                      class="w-full p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px]"
-                    >
-                      <option :value="0">Ochiq javob</option>
-                      <option :value="2">2 band (a, b)</option>
-                      <option :value="3">3 band (a, b, c)</option>
-                      <option :value="4">4 band (a, b, c, d)</option>
-                      <option :value="5">5 band (a..e)</option>
-                    </select>
-                  </div>
-                  <div class="col-span-1 text-right">
-                    <button
-                      type="button"
-                      @click="removeBsbTaskRow(tIdx)"
-                      :disabled="bsbPdfTasks.length <= 1"
-                      title="O'chirish"
-                      class="text-rose-500 hover:text-rose-700 disabled:opacity-30 font-bold cursor-pointer px-1"
-                    >
-                      ✕
-                    </button>
+                    <input
+                      v-model="task.descriptorNote"
+                      type="text"
+                      placeholder="Deskriptor / mezon (masalan: 1b soddalashtirish, 4b to'liq)"
+                      class="w-full p-1.5 rounded border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-200 text-[11px]"
+                    />
                   </div>
                 </div>
               </div>

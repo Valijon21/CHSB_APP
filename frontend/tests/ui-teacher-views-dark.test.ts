@@ -128,7 +128,7 @@ describe('TASK-UIX.3: Teacher Sub-views Dark Mode & Accessibility Suite', () => 
     await flushPromises();
 
     expect(wrapper.find('.bg-white.dark\\:bg-slate-800').exists()).toBe(true);
-    expect(wrapper.find('button[aria-label="Excel va CSV formatida yuklab olish"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="Excel (.xls) formatida yuklab olish"]').exists()).toBe(true);
     expect(wrapper.find('.overflow-x-auto').exists()).toBe(true);
   });
 

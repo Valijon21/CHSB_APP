@@ -101,7 +101,7 @@ describe('TASK-REP: Official Reporting Suite & Dossier Templates', () => {
     globalThis.URL.createObjectURL = createObjectUrlMock;
     globalThis.URL.revokeObjectURL = revokeObjectUrlMock;
 
-    const csvBtn = wrapper.find('button[aria-label="Excel va CSV formatida yuklab olish"]');
+    const csvBtn = wrapper.find('button[aria-label="Excel (.xls) formatida yuklab olish"]');
     expect(csvBtn.exists()).toBe(true);
     await csvBtn.trigger('click');
 

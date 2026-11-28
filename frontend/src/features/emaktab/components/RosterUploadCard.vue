@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { generateSampleRosterCsv } from '../services/rosterParserService';
+import { parseExcelFileClientSide } from '../services/clientExcelParser';
+import { downloadXlsWorkbook } from '../../../shared/utils/xlsExport';
 
 const emit = defineEmits<{
   (e: 'import-roster', content: string): void;
@@ -10,12 +11,13 @@ const activeTab = ref<'file' | 'text'>('file');
 const pastedText = ref<string>('');
 const isDragging = ref<boolean>(false);
 const fileName = ref<string | null>(null);
+const fileError = ref<string | null>(null);
 
 function handleFileSelect(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (file) {
-    processFile(file);
+    void processFile(file);
   }
 }
 
@@ -23,12 +25,36 @@ function handleDrop(event: DragEvent) {
   isDragging.value = false;
   const file = event.dataTransfer?.files?.[0];
   if (file) {
-    processFile(file);
+    void processFile(file);
   }
 }
 
-function processFile(file: File) {
+async function processFile(file: File) {
   fileName.value = file.name;
+  fileError.value = null;
+  const lower = file.name.toLowerCase();
+
+  if (lower.endsWith('.xls') || lower.endsWith('.xlsx')) {
+    try {
+      const parsed = await parseExcelFileClientSide(file);
+      if (!parsed.success || parsed.students.length === 0) {
+        fileError.value = parsed.error || "Excel (.xls) fayldan o'quvchilar ro'yxati topilmadi.";
+        return;
+      }
+      const lines = ["T/r,eMaktab ID,O'quvchi F.I.SH,Jinsi"];
+      parsed.students.forEach((s, idx) => {
+        const emk = s.emaktabId || `EMK-${1001 + idx}`;
+        const gender = s.gender === 'F' ? 'F' : 'M';
+        lines.push(`${idx + 1},${emk},"${s.fullName.replace(/"/g, '""')}",${gender}`);
+      });
+      emit('import-roster', lines.join('\n'));
+      return;
+    } catch {
+      fileError.value = "XLS faylni o'qishda xatolik yuz berdi.";
+      return;
+    }
+  }
+
   const reader = new FileReader();
   reader.onload = (e) => {
     const text = e.target?.result as string;
@@ -46,16 +72,16 @@ function handleTextSubmit() {
 }
 
 function downloadSample() {
-  const sample = generateSampleRosterCsv();
-  const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', 'eMaktab_sinf_namuna.csv');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadXlsWorkbook(
+    'eMaktab_sinf_namuna.xls',
+    [
+      ['T/r', 'eMaktab ID', "O'quvchi F.I.SH", 'Jinsi'],
+      [1, '1000001990090', 'Abduraximova Zuxra Farxod qizi', 'F'],
+      [2, '1000001990102', 'Abdusattorova Xayrixon', 'F'],
+      [3, '1000001990115', "Olimov Jasurbek Anvarovich", 'M'],
+    ],
+    'eMaktab Namuna'
+  );
 }
 </script>
 
@@ -70,7 +96,7 @@ function downloadSample() {
           eMaktab Sinf Ro'yxatini Yuklash
         </h3>
         <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          eMaktab jurnalidan eksport qilingan CSV yoki o'quvchilar ro'yxati matnini yuklang
+          eMaktab jurnalidan eksport qilingan XLS (Excel) fayl yoki o'quvchilar ro'yxati matnini yuklang
         </p>
       </div>
 
@@ -78,12 +104,12 @@ function downloadSample() {
         <button
           type="button"
           @click="downloadSample"
-          class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 dark:border-teal-800/60 hover:bg-teal-50 dark:hover:bg-teal-900/20 transition-colors"
+          class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 dark:border-teal-800/60 hover:bg-teal-50 dark:hover:bg-teal-900/20 transition-colors cursor-pointer"
         >
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
           </svg>
-          Namuna CSV yuklash
+          Namuna XLS yuklash
         </button>
 
         <!-- Tab almashtirish -->
@@ -116,6 +142,10 @@ function downloadSample() {
       </div>
     </div>
 
+    <div v-if="fileError" class="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+      {{ fileError }}
+    </div>
+
     <!-- 1. Fayl yuklash (Dropzone) -->
     <div
       v-if="activeTab === 'file'"
@@ -132,7 +162,7 @@ function downloadSample() {
       <input
         type="file"
         id="roster-file-input"
-        accept=".csv,.txt"
+        accept=".xls,.xlsx,.csv,.txt"
         class="hidden"
         @change="handleFileSelect"
       />
@@ -143,7 +173,7 @@ function downloadSample() {
           </svg>
         </div>
         <span class="text-sm font-bold text-slate-800 dark:text-white">
-          {{ fileName ? fileName : "eMaktab CSV yoki TXT faylini bu yerga tashlang" }}
+          {{ fileName ? fileName : "eMaktab XLS (yoki XLSX / CSV) faylini bu yerga tashlang" }}
         </span>
         <span class="text-xs text-slate-500 dark:text-slate-400 mt-1">
           yoki kompyuterdan tanlash uchun bosing

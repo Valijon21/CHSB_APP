@@ -159,6 +159,12 @@ async function handleAttachPdfSelected(event: Event) {
             <span class="px-2.5 py-0.5 rounded text-xs font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
               {{ asm.grade }}-sinf
             </span>
+            <span
+              v-if="asm.targetClassNames && asm.targetClassNames.length > 0"
+              class="px-2.5 py-0.5 rounded text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800"
+            >
+              🏫 {{ asm.targetClassNames.join(', ') }}
+            </span>
             <span v-if="asm.targetGroup && asm.targetGroup !== 'all'" class="px-2.5 py-0.5 rounded text-xs font-bold bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700">
               🏷️ {{ asm.targetGroup }}
             </span>

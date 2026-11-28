@@ -217,3 +217,132 @@ def test_teacher_assessment_ownership_isolation(
 
     # Cleanup
     assert client.delete(f"/api/v1/assessments/{t1_asm_id}", headers=teacher_headers).status_code == 200
+
+
+def test_class_targeted_assessment_roster_admission(
+    client: TestClient,
+    teacher_headers: dict[str, str],
+):
+    uid = uuid.uuid4().hex[:6].upper()
+
+    # Create two Grade-10 classes: 10-A and 10-B
+    c10a = client.post(
+        "/api/v1/classes",
+        headers=teacher_headers,
+        json={
+            "schoolId": "school-ax-1",
+            "tenantSlug": "al-xorazmiy",
+            "name": f"10-A-{uid}",
+            "gradeLevel": 10,
+            "shift": 1,
+            "academicYear": "2026-2027",
+        },
+    )
+    c10b = client.post(
+        "/api/v1/classes",
+        headers=teacher_headers,
+        json={
+            "schoolId": "school-ax-1",
+            "tenantSlug": "al-xorazmiy",
+            "name": f"10-B-{uid}",
+            "gradeLevel": 10,
+            "shift": 1,
+            "academicYear": "2026-2027",
+        },
+    )
+    assert c10a.status_code == 200 and c10b.status_code == 200
+    cls_10a_id = c10a.json()["id"]
+    cls_10b_id = c10b.json()["id"]
+
+    s10a = client.post(
+        "/api/v1/students",
+        headers=teacher_headers,
+        json={
+            "tenantSlug": "al-xorazmiy",
+            "schoolId": "school-ax-1",
+            "classGroupId": cls_10a_id,
+            "firstName": "Aziz",
+            "lastName": "Karimov",
+            "gender": "M",
+            "birthDate": "2009-03-01",
+            "status": "eligible",
+            "group": "1-guruh",
+            "rosterCode": f"STU-10A-{uid}",
+        },
+    )
+    s10b = client.post(
+        "/api/v1/students",
+        headers=teacher_headers,
+        json={
+            "tenantSlug": "al-xorazmiy",
+            "schoolId": "school-ax-1",
+            "classGroupId": cls_10b_id,
+            "firstName": "Nodir",
+            "lastName": "Alimov",
+            "gender": "M",
+            "birthDate": "2009-04-01",
+            "status": "eligible",
+            "group": "1-guruh",
+            "rosterCode": f"STU-10B-{uid}",
+        },
+    )
+    assert s10a.status_code == 200 and s10b.status_code == 200
+
+    # Create assessment targeted ONLY to 10-A (with 25 maxScore BSB algebra format)
+    asm_resp = client.post(
+        "/api/v1/assessments",
+        headers=teacher_headers,
+        json={
+            "code": f"BSB-ALG-10A-{uid}",
+            "title": f"Algebra, 10-A-{uid}. 3-BSB",
+            "subject": "Matematika",
+            "gradeLevel": 10,
+            "quarter": 3,
+            "assessmentType": "BSB",
+            "totalQuestions": 2,
+            "maxScore": 25.0,
+            "targetGroup": "all",
+            "targetClassIds": [cls_10a_id],
+            "allowPdfTemplate": True,
+        },
+    )
+    assert asm_resp.status_code == 200, asm_resp.text
+    asm_data = asm_resp.json()
+    asm_id = asm_data["id"]
+    assert asm_data["targetClassIds"] == [cls_10a_id]
+
+    # Roster code verification: 10-A sees the exam, 10-B does NOT
+    v10a = client.post(
+        "/api/v1/auth/admission/verify",
+        json={"tenantSlug": "al-xorazmiy", "rosterCode": f"STU-10A-{uid}"},
+    ).json()
+    v10b = client.post(
+        "/api/v1/auth/admission/verify",
+        json={"tenantSlug": "al-xorazmiy", "rosterCode": f"STU-10B-{uid}"},
+    ).json()
+    assert f"bsb-alg-10a-{uid}".lower() in v10a["availableAssessmentIds"]
+    assert f"bsb-alg-10a-{uid}".lower() not in v10b["availableAssessmentIds"]
+
+    h10a = {"Authorization": f"Bearer {v10a['sessionToken']}"}
+    h10b = {"Authorization": f"Bearer {v10b['sessionToken']}"}
+
+    # Student 10-B is blocked from reading or starting 10-A's exam
+    assert client.get(f"/api/v1/assessments/{asm_id}", headers=h10b).status_code == 403
+    att_b = client.post(
+        "/api/v1/attempts",
+        headers=h10b,
+        json={"tenantId": "al-xorazmiy", "assessmentId": asm_id, "rosterRecordId": f"STU-10B-{uid}"},
+    )
+    assert att_b.status_code == 403
+
+    # Student 10-A can read and start 10-A's exam
+    assert client.get(f"/api/v1/assessments/{asm_id}", headers=h10a).status_code == 200
+    att_a = client.post(
+        "/api/v1/attempts",
+        headers=h10a,
+        json={"tenantId": "al-xorazmiy", "assessmentId": asm_id, "rosterRecordId": f"STU-10A-{uid}"},
+    )
+    assert att_a.status_code == 200, att_a.text
+
+    # Cleanup
+    assert client.delete(f"/api/v1/assessments/{asm_id}", headers=teacher_headers).status_code == 200

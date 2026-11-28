@@ -63,7 +63,8 @@ async def get_current_actor(
 
     if role == "STUDENT":
         student = await db.student.find_first(
-            where={"rosterCode": subject, "tenantId": tenant_id}
+            where={"rosterCode": subject, "tenantId": tenant_id},
+            include={"classGroup": True},
         )
         if student is None or student.status != "ELIGIBLE":
             raise credentials_exception

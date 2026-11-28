@@ -125,18 +125,21 @@ async def verify_admission(payload: AdmissionVerifyRequest, db: Prisma = Depends
         else (student.classGroup.name if student.classGroup else "Noma'lum sinf")
     )
 
+    from backend.app.api.v1.endpoints.assessments import assessment_matches_student
+
     grade = student.classGroup.gradeLevel if student.classGroup else 11
     assessments = await db.assessment.find_many(
         where={
             "gradeLevel": grade,
-            "OR": [
-                {"targetGroup": "all"},
-                {"targetGroup": student_group},
-                {"targetGroup": None},
-            ],
-        }
+            "OR": [{"tenantId": tenant.id}, {"tenantId": None}],
+        },
+        order={"code": "asc"},
     )
-    assessment_ids = [a.code.lower() for a in assessments] if assessments else ["chsb-inf-11-q1"]
+    assessment_ids = [
+        a.code.lower()
+        for a in assessments
+        if assessment_matches_student(a, grade, student.classGroupId, student_group)
+    ]
 
     return AdmissionVerifyResponse(
         success=True,

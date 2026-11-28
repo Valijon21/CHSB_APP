@@ -6,7 +6,8 @@ import { useTeacherStore } from '../teacherStore';
 import BsbRubricGradingModal from './BsbRubricGradingModal.vue';
 import { useOrganizationStore } from '../../organization/store/organizationStore';
 import { httpClient } from '../../../shared/api/httpClient';
-import { generateQuarterJournalCsv } from '../../emaktab/services/emaktabExportService';
+import { buildQuarterJournalXlsRows } from '../../emaktab/services/emaktabExportService';
+import { downloadXlsWorkbook, type XlsRow } from '../../../shared/utils/xlsExport';
 import type { AssessmentResult } from '../../../entities/result/model';
 import type { GradingPresetKey } from '../../../entities/emaktab/model';
 
@@ -162,9 +163,9 @@ const filteredResults = computed(() => {
 function handleExportCSV() {
   isExporting.value = true;
   const classLabel = selectedClass.value ? selectedClass.value.replace(/\s+/g, '_') : 'Barcha_Sinflar';
-  const csvContent =
+  const xlsRows: XlsRow[] =
     activeTab.value === 'quarter'
-      ? generateQuarterJournalCsv(
+      ? buildQuarterJournalXlsRows(
           filteredGradebookRows.value.map((row, idx) => ({
             orderIndex: idx + 1,
             studentName: row.studentName,
@@ -177,16 +178,24 @@ function handleExportCSV() {
             note: row.annualGrade5 ? `Yillik baho: ${row.annualGrade5}` : '',
           }))
         )
-      : '\uFEFF' + teacherStore.exportResultsCSV();
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
+      : [
+          ['№', "O'quvchi F.I.SH.", 'Sinf', 'Roster Kodi', 'Imtihon', 'Ball', 'Maksimal Ball', 'Foiz (%)', 'Topshirilgan Vaqt', 'Holati'],
+          ...teacherStore.reportData.map((item, idx) => [
+            idx + 1,
+            item.studentName,
+            item.className,
+            item.rosterCode,
+            item.assessmentTitle,
+            Number(item.score.toFixed(1)),
+            Number(item.maxScore.toFixed(1)),
+            `${item.percentage}%`,
+            item.submittedAt,
+            item.status,
+          ]),
+        ];
+
   const prefix = activeTab.value === 'quarter' ? `${selectedQuarter.value}-chorak_${selectedSubject.value}` : 'CHSB';
-  link.setAttribute('download', `${prefix}_${classLabel}_${tenantSlug}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  downloadXlsWorkbook(`${prefix}_${classLabel}_${tenantSlug}.xls`, xlsRows, 'Natijalar');
   setTimeout(() => {
     isExporting.value = false;
   }, 500);
@@ -208,10 +217,10 @@ function handleExportCSV() {
         <button
           @click="handleExportCSV"
           :disabled="isExporting"
-          aria-label="Excel va CSV formatida yuklab olish"
+          aria-label="Excel (.xls) formatida yuklab olish"
           class="px-4 py-2 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white font-medium rounded-lg text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:bg-slate-400 min-h-[38px]"
         >
-          <span>📥 Excel / CSV ga yuklab olish</span>
+          <span>📥 Excel (.xls) yuklab olish</span>
         </button>
       </div>
     </div>

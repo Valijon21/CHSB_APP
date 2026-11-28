@@ -249,8 +249,10 @@ function handleLogout() {
       </header>
 
       <!-- Scrollable Page Content -->
-      <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-        <router-view />
+      <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
+        <div class="max-w-7xl w-full mx-auto min-w-0">
+          <router-view />
+        </div>
       </main>
     </div>
   </div>

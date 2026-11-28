@@ -189,7 +189,7 @@ function goBack() {
 </script>
 
 <template>
-  <div class="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 py-6 font-sans">
+  <div class="space-y-6 w-full min-w-0 font-sans">
     <!-- Header va Navigatsiya -->
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
       <div class="space-y-1">
@@ -281,7 +281,7 @@ function goBack() {
       <!-- Live Room ga o'tish tugmasi -->
       <router-link
         :to="`/t/${route?.params?.tenantSlug ?? 'al-xorazmiy'}/teacher/assessments/${store.assessmentId}/live`"
-        class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
+        class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs shrink-0 whitespace-nowrap"
       >
         <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
         Jonli Nazorat Zali
@@ -305,11 +305,11 @@ function goBack() {
         @click="isCsvUploadOpen = !isCsvUploadOpen"
         class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-teal-200 dark:border-teal-700 text-teal-800 dark:text-teal-300 font-semibold text-xs shrink-0 hover:bg-teal-100/60 dark:hover:bg-slate-700 transition cursor-pointer"
       >
-        {{ isCsvUploadOpen ? "CSV yuklashni yopish" : "📁 Qo'shimcha eMaktab CSV solishtirish" }}
+        {{ isCsvUploadOpen ? "XLS yuklashni yopish" : "📁 Qo'shimcha eMaktab XLS solishtirish" }}
       </button>
     </div>
 
-    <!-- Ixtiyoriy CSV Yuklash Qismi (Faqat kerak bo'lganda ochiladi) -->
+    <!-- Ixtiyoriy XLS Yuklash Qismi (Faqat kerak bo'lganda ochiladi) -->
     <RosterUploadCard v-if="isCsvUploadOpen" @import-roster="handleImportRoster" />
 
     <!-- 2. Statistika va Asosiy Amallar Paneli (Sync Actions Bar) -->
@@ -317,7 +317,7 @@ function goBack() {
       :stats="store.stats"
       :clipboard-copied="store.clipboardCopied"
       @copy-clipboard="store.copyClipboardGrades"
-      @download-csv="store.downloadCsv"
+      @download-csv="store.downloadXls"
       @open-thresholds="isThresholdsModalOpen = true"
     />
 

@@ -122,6 +122,7 @@ model Assessment {
   academicYear    String   @default("2026-2027") @map("academic_year")
   assessmentType  String   @default("CHSB") @map("assessment_type") // 'BSB' | 'CHSB' | 'PROJECT'
   targetGroup     String?  @default("all") @map("target_group")
+  targetClassIds  String?  @default("[]") @map("target_class_ids")
   durationMinutes Int      @default(45) @map("duration_minutes")
   totalQuestions  Int      @default(15) @map("total_questions")
   maxScore        Float    @default(40.0) @map("max_score")

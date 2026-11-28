@@ -58,7 +58,7 @@ function getGradeBadge(grade: number | null) {
 </script>
 
 <template>
-  <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xs overflow-hidden">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xs w-full min-w-0 overflow-hidden">
     <!-- Filter Pills Bar -->
     <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">

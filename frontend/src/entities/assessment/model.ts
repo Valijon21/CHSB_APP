@@ -90,6 +90,7 @@ export const QuestionSchema = z.object({
   subQuestions: z.array(SubQuestionItemSchema).optional(),
   tableData: TableTemplateSchema.optional(),
   rubricCriteria: z.array(RubricCriterionSchema).optional(),
+  expectedAnswer: z.string().optional(),
 });
 
 export type Question = z.infer<typeof QuestionSchema>;
@@ -110,6 +111,8 @@ export const AssessmentSchema = z.object({
   questionCount: z.number().int().positive(),
   maxScore: z.number().positive(),
   targetGroup: z.string().optional(),
+  targetClassIds: z.array(z.string()).optional(),
+  targetClassNames: z.array(z.string()).optional(),
   hasPdf: z.boolean().optional(),
   sourcePdfName: z.string().optional(),
   sourcePdfUrl: z.string().optional(),
@@ -133,6 +136,7 @@ export interface CreateAssessmentInput {
   totalQuestions: number;
   maxScore: number;
   targetGroup?: string;
+  targetClassIds?: string[];
   code?: string;
   answerKey?: string;
   allowPdfTemplate?: boolean;
@@ -145,7 +149,8 @@ export interface CreateAssessmentInput {
     bloomLevel?: string;
     taskType?: 'multiple_choice' | 'subquestions' | 'table_completion' | 'case_study' | 'open_text';
     subQuestions?: Array<{ id: string; label: string; prompt: string; points: number; rubric?: string }>;
-    rubric?: string;
+    rubric?: string | Array<{ id?: string; criterion: string; fullScore?: number; maxPoints?: number; partialScore?: number; zeroScore?: number; guideline?: string }>;
+    expectedAnswer?: string;
     sourceExcerpt?: string;
   }>;
 }

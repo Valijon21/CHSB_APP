@@ -171,7 +171,7 @@ describe('TASK-CLS.1..4: Class Intelligence & Deep Analytics Workspace', () => {
     }
   });
 
-  it('triggers CSV download and toast notification on CSV button click', async () => {
+  it('triggers XLS download and toast notification on XLS button click', async () => {
     const wrapper = mount(TeacherClassDetailView, mountOptions);
     await flushPromises();
 
@@ -189,7 +189,7 @@ describe('TASK-CLS.1..4: Class Intelligence & Deep Analytics Workspace', () => {
       return el;
     });
 
-    const exportBtn = wrapper.find('button[aria-label="Sinf natijalarini CSV faylga yuklab olish"]');
+    const exportBtn = wrapper.find('button[aria-label="Sinf natijalarini XLS faylga yuklab olish"]');
     expect(exportBtn.exists()).toBe(true);
 
     await exportBtn.trigger('click');

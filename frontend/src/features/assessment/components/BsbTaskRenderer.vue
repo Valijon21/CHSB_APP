@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { ref, computed } from 'vue';
 import type { Question } from '../../../entities/assessment/model';
+
+const MATH_SYMBOLS = ['√', '∛', '²', '³', '⁻¹', '/', '∙', '±', '≤', '≥', '≠', '∈', '( ; )', 'cm²', '°'] as const;
 
 const props = withDefaults(
   defineProps<{
@@ -18,6 +20,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:modelValue', val: string): void;
 }>();
+
+const showMathBar = ref(false);
+const activeInputKey = ref<string>('general');
+const activeElRef = ref<HTMLInputElement | HTMLTextAreaElement | null>(null);
+const uploadError = ref<string | null>(null);
 
 // Parse structured answer state
 const parsedAnswers = computed<Record<string, string>>(() => {
@@ -41,6 +48,65 @@ function handleSubInput(key: string, value: string) {
 
 function getSubAnswer(key: string): string {
   return parsedAnswers.value[key] || '';
+}
+
+function trackFocus(key: string, event: FocusEvent) {
+  activeInputKey.value = key;
+  activeElRef.value = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+}
+
+function insertMathSymbol(symbol: string) {
+  if (props.readOnly) return;
+  const key = activeInputKey.value || (props.question.subQuestions?.[0]?.id ?? 'general');
+  const current = getSubAnswer(key);
+  const el = activeElRef.value;
+
+  if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const nextVal = current.slice(0, start) + symbol + current.slice(end);
+    handleSubInput(key, nextVal);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + symbol.length;
+      el.setSelectionRange(pos, pos);
+    });
+    return;
+  }
+
+  handleSubInput(key, current + symbol);
+}
+
+async function handleImageSelected(event: Event) {
+  if (props.readOnly) return;
+  uploadError.value = null;
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    uploadError.value = "Faqat rasm fayli (JPG, PNG) yuklang.";
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    uploadError.value = "Rasm hajmi 5 MB dan oshmasligi kerak.";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+    if (dataUrl) {
+      handleSubInput('attachmentImage', dataUrl);
+    }
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+
+function removeAttachmentImage() {
+  if (props.readOnly) return;
+  const updated = { ...parsedAnswers.value };
+  delete updated.attachmentImage;
+  emit('update:modelValue', JSON.stringify(updated));
 }
 </script>
 
@@ -143,6 +209,7 @@ function getSubAnswer(key: string): string {
         <div>
           <textarea
             :value="getSubAnswer(sub.id)"
+            @focus="trackFocus(sub.id, $event)"
             @input="handleSubInput(sub.id, ($event.target as HTMLTextAreaElement).value)"
             :placeholder="`${sub.label} savol bo‘yicha to‘liq javobingizni shu yerga yozing...`"
             :disabled="readOnly"
@@ -172,12 +239,90 @@ function getSubAnswer(key: string): string {
       </label>
       <textarea
         :value="getSubAnswer('general')"
+        @focus="trackFocus('general', $event)"
         @input="handleSubInput('general', ($event.target as HTMLTextAreaElement).value)"
         placeholder="Topshiriq bo‘yicha yechim yoki fikringizni batafsil yozing..."
         :disabled="readOnly"
         rows="4"
         class="w-full p-3 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50/50 dark:bg-slate-700/50 text-slate-900 dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-teal-400 disabled:opacity-60 disabled:cursor-not-allowed transition resize-y min-h-[90px]"
       ></textarea>
+    </div>
+
+    <!-- Math Symbols Keypad & Optional Drawing/Notebook Photo Upload -->
+    <div
+      v-if="!readOnly && (!question.options || question.options.length === 0)"
+      class="space-y-2 pt-1"
+    >
+      <div class="flex items-center flex-wrap gap-2">
+        <button
+          type="button"
+          @click="showMathBar = !showMathBar"
+          class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+        >
+          √x Matematik belgilar
+        </button>
+
+        <label class="px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 cursor-pointer">
+          <span>📷 Chizma / yechim rasmi</span>
+          <input
+            type="file"
+            accept="image/*"
+            class="hidden"
+            @change="handleImageSelected"
+          />
+        </label>
+
+        <span v-if="uploadError" class="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+          {{ uploadError }}
+        </span>
+      </div>
+
+      <div
+        v-if="showMathBar"
+        class="flex flex-wrap items-center gap-1 p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700"
+      >
+        <button
+          v-for="sym in MATH_SYMBOLS"
+          :key="sym"
+          type="button"
+          @mousedown.prevent="insertMathSymbol(sym)"
+          class="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 hover:border-teal-500 hover:text-teal-700 cursor-pointer"
+        >
+          {{ sym }}
+        </button>
+      </div>
+
+      <div
+        v-if="getSubAnswer('attachmentImage')"
+        class="p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/30 dark:bg-indigo-950/20 space-y-2"
+      >
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-bold text-indigo-800 dark:text-indigo-300">Biriktirilgan rasm / chizma:</span>
+          <button
+            type="button"
+            @click="removeAttachmentImage"
+            class="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+          >
+            O'chirish
+          </button>
+        </div>
+        <img
+          :src="getSubAnswer('attachmentImage')"
+          alt="O'quvchi chizma yoki yechim rasmi"
+          class="max-h-48 rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white"
+        />
+      </div>
+    </div>
+
+    <!-- Compact Rubric Criteria Summary inside Answer Sheet -->
+    <div
+      v-if="compact && question.rubricCriteria && question.rubricCriteria.length > 0"
+      class="p-2.5 rounded-lg bg-teal-50/50 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/70 text-[11px] space-y-1"
+    >
+      <div class="font-bold text-teal-800 dark:text-teal-300">Baholash mezoni (Deskriptor):</div>
+      <div v-for="crit in question.rubricCriteria" :key="crit.id" class="text-slate-600 dark:text-slate-300">
+        <span class="font-semibold">{{ crit.criterion }}:</span> {{ crit.guideline }} ({{ crit.fullScore }} ball)
+      </div>
     </div>
 
     <!-- Official Rubric Table (Pedagogik Mahorat Markazi) -->

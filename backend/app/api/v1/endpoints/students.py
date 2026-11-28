@@ -90,11 +90,18 @@ async def get_existing_roster_codes(db: Prisma) -> tuple[set[str], int]:
                 max_num = val
     return codes, max_num + 1
 
-def _match_assessment_ids(assessments: list, grade_level: int, student_group: str | None) -> list[str]:
+def _match_assessment_ids(
+    assessments: list,
+    grade_level: int | None,
+    class_group_id: str | None,
+    student_group: str | None,
+) -> list[str]:
+    from backend.app.api.v1.endpoints.assessments import assessment_matches_student
+
     return [
         a.code.lower()
         for a in assessments
-        if a.gradeLevel == grade_level and (getattr(a, "targetGroup", "all") in ("all", None, student_group))
+        if assessment_matches_student(a, grade_level, class_group_id, student_group)
     ]
 
 
@@ -164,6 +171,7 @@ async def get_students(
             "availableAssessmentIds": _match_assessment_ids(
                 all_assessments,
                 s.classGroup.gradeLevel if s.classGroup else 11,
+                s.classGroupId,
                 s.group,
             ),
             "createdAt": s.createdAt.isoformat(),
@@ -279,6 +287,7 @@ async def create_student(
         "availableAssessmentIds": _match_assessment_ids(
             all_assessments,
             created.classGroup.gradeLevel if created.classGroup else None,
+            created.classGroupId,
             created.group,
         ),
         "createdAt": created.createdAt.isoformat(),
@@ -449,6 +458,7 @@ async def bulk_create_students(
             "availableAssessmentIds": _match_assessment_ids(
                 all_assessments,
                 created.classGroup.gradeLevel if created.classGroup else None,
+                created.classGroupId,
                 created.group,
             ),
             "createdAt": created.createdAt.isoformat(),

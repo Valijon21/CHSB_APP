@@ -69,6 +69,7 @@ class AssessmentCreate(BaseModel):
     totalQuestions: int = Field(default=15, ge=1, le=100)
     maxScore: float = Field(default=40.0, ge=1.0)
     targetGroup: str = Field(default="all")
+    targetClassIds: list[str] | None = None
     code: str | None = None
     answerKey: dict | str | None = None
     allowPdfTemplate: bool = False
@@ -86,6 +87,7 @@ class AssessmentUpdate(BaseModel):
     durationMinutes: int | None = Field(default=None, ge=10, le=180)
     maxScore: float | None = Field(default=None, ge=1.0)
     targetGroup: str | None = None
+    targetClassIds: list[str] | None = None
     answerKey: dict | str | None = None
 
 
@@ -142,8 +144,65 @@ def assert_assessment_access(assessment, actor: Actor) -> None:
         )
 
 
-def _format_assessment_summary(a) -> dict:
+def parse_target_class_ids(assessment) -> list[str]:
+    """Parse target_class_ids JSON array safely into unique non-empty class IDs."""
+    raw = getattr(assessment, "targetClassIds", None)
+    parsed = _parse_json_value(raw, [])
+    if not isinstance(parsed, list):
+        return []
+    seen: list[str] = []
+    for item in parsed:
+        val = str(item).strip()
+        if val and val not in seen:
+            seen.append(val)
+    return seen
+
+
+def assessment_matches_student(
+    assessment,
+    grade_level: int | None,
+    class_group_id: str | None,
+    student_group: str | None,
+) -> bool:
+    """Return True if an assessment applies to the student's grade, specific class(es), and sub-group."""
+    if grade_level is not None and assessment.gradeLevel != grade_level:
+        return False
+    target_classes = parse_target_class_ids(assessment)
+    if target_classes and (not class_group_id or class_group_id not in target_classes):
+        return False
+    target_grp = getattr(assessment, "targetGroup", "all") or "all"
+    if target_grp != "all" and student_group != target_grp:
+        return False
+    return True
+
+
+def assert_student_assessment_eligible(assessment, student) -> None:
+    """Raise 403 with clear Uzbek detail if the student's class or sub-group cannot take the exam."""
+    target_classes = parse_target_class_ids(assessment)
+    student_class_id = getattr(student, "classGroupId", None)
+    if target_classes and (not student_class_id or student_class_id not in target_classes):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ushbu imtihon boshqa sinfga biriktirilgan. Sizning sinfingizga ruxsat yo'q.",
+        )
+    target_grp = getattr(assessment, "targetGroup", "all") or "all"
+    if target_grp != "all":
+        student_grp = getattr(student, "group", None)
+        if student_grp != target_grp:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Ushbu imtihon faqat {target_grp} uchun mo'ljallangan. Sizning guruhingiz: {student_grp or 'belgilanmagan'}.",
+            )
+
+
+def _format_assessment_summary(a, class_name_map: dict[str, str] | None = None) -> dict:
     has_pdf = bool(getattr(a, "sourcePdfName", None) or getattr(a, "sourcePdfData", None))
+    target_class_ids = parse_target_class_ids(a)
+    target_class_names = (
+        [class_name_map[cid] for cid in target_class_ids if cid in class_name_map]
+        if class_name_map
+        else []
+    )
     return {
         "id": a.id,
         "code": a.code,
@@ -160,6 +219,8 @@ def _format_assessment_summary(a) -> dict:
         "totalQuestions": a.totalQuestions,
         "maxScore": a.maxScore,
         "targetGroup": getattr(a, "targetGroup", "all") or "all",
+        "targetClassIds": target_class_ids,
+        "targetClassNames": target_class_names,
         "hasPdf": has_pdf,
         "sourcePdfName": getattr(a, "sourcePdfName", None),
         "sourcePdfSize": getattr(a, "sourcePdfSize", None),
@@ -205,7 +266,25 @@ async def get_assessments(
         where=where_clause,
         order={"code": "asc"},
     )
-    return [_format_assessment_summary(a) for a in assessments]
+
+    if actor.is_student and actor.student is not None:
+        student_cls = getattr(actor.student, "classGroup", None)
+        student_grade = student_cls.gradeLevel if student_cls else None
+        assessments = [
+            a
+            for a in assessments
+            if assessment_matches_student(
+                a,
+                student_grade,
+                getattr(actor.student, "classGroupId", None),
+                getattr(actor.student, "group", None),
+            )
+        ]
+
+    class_where = {"tenantId": actor.tenant_id} if not actor.is_regional else ({"tenantId": tenantId} if tenantId else None)
+    class_rows = await db.classgroup.find_many(where=class_where)
+    class_name_map = {c.id: c.name for c in class_rows}
+    return [_format_assessment_summary(a, class_name_map) for a in assessments]
 
 @router.post("/assessments")
 async def create_assessment(
@@ -260,6 +339,7 @@ async def create_assessment(
             "totalQuestions": payload.totalQuestions if not payload.questions else len(payload.questions),
             "maxScore": payload.maxScore,
             "targetGroup": payload.targetGroup,
+            "targetClassIds": json.dumps(payload.targetClassIds or []),
         }
     )
 
@@ -463,6 +543,8 @@ async def update_assessment(
         update_data["maxScore"] = payload.maxScore
     if payload.targetGroup is not None:
         update_data["targetGroup"] = payload.targetGroup
+    if payload.targetClassIds is not None:
+        update_data["targetClassIds"] = json.dumps(payload.targetClassIds)
 
     updated = (
         await db.assessment.update(where={"id": assessment.id}, data=update_data)
@@ -560,6 +642,8 @@ async def get_assessment_by_id(
     if not assessment:
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
     assert_assessment_access(assessment, actor)
+    if actor.is_student and actor.student is not None:
+        assert_student_assessment_eligible(assessment, actor.student)
 
     questions = sorted(assessment.questions, key=lambda q: q.questionNumber)
     formatted_questions = []
@@ -586,6 +670,7 @@ async def get_assessment_by_id(
         formatted_questions.append(item)
 
     has_pdf = bool(getattr(assessment, "sourcePdfName", None) or getattr(assessment, "sourcePdfData", None))
+    target_class_ids = parse_target_class_ids(assessment)
     return {
         "id": assessment.id,
         "code": assessment.code,
@@ -600,6 +685,7 @@ async def get_assessment_by_id(
         "totalQuestions": assessment.totalQuestions,
         "maxScore": assessment.maxScore,
         "targetGroup": getattr(assessment, "targetGroup", "all") or "all",
+        "targetClassIds": target_class_ids,
         "hasPdf": has_pdf,
         "sourcePdfName": getattr(assessment, "sourcePdfName", None),
         "sourcePdfSize": getattr(assessment, "sourcePdfSize", None),
@@ -629,6 +715,8 @@ async def get_assessment_stats(
     if not assessment:
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
     assert_assessment_access(assessment, actor)
+    if actor.is_student and actor.student is not None:
+        assert_student_assessment_eligible(assessment, actor.student)
 
     effective_tenant_id = actor.tenant_id if not actor.is_regional else (tenantId or actor.tenant_id)
     if not actor.is_regional and tenantId:
@@ -642,6 +730,9 @@ async def get_assessment_stats(
             "classGroup": {"gradeLevel": assessment.gradeLevel},
         },
     )
+    target_class_ids = parse_target_class_ids(assessment)
+    if target_class_ids:
+        eligible_students = [s for s in eligible_students if s.classGroupId in target_class_ids]
     target_grp = getattr(assessment, "targetGroup", "all") or "all"
     if target_grp != "all":
         assigned_students = [s for s in eligible_students if s.group == target_grp]
@@ -731,16 +822,7 @@ async def create_attempt(
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
     if getattr(assessment, "tenantId", None):
         assert_tenant_ownership(assessment.tenantId, actor)
-
-    # Check targetGroup restriction if set
-    target_grp = getattr(assessment, "targetGroup", "all") or "all"
-    if target_grp != "all":
-        student_grp = getattr(student, "group", None)
-        if student_grp and student_grp != target_grp:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Ushbu imtihon faqat {target_grp} uchun mo'ljallangan. Sizning guruhingiz: {student_grp}."
-            )
+    assert_student_assessment_eligible(assessment, student)
 
     # Check existing attempt
     existing = await db.assessmentattempt.find_first(

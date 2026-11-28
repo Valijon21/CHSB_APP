@@ -15,9 +15,11 @@ import {
 } from '../services/reconciliationService';
 import { parseEmaktabRoster } from '../services/rosterParserService';
 import {
+  buildEmaktabXlsRows,
   generateEmaktabCsv,
   generateClipboardColumn,
 } from '../services/emaktabExportService';
+import { downloadXlsWorkbook } from '../../../shared/utils/xlsExport';
 
 const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
 
@@ -254,24 +256,23 @@ export const useEmaktabSyncStore = defineStore('emaktabSync', () => {
     }
   }
 
-  function downloadCsv() {
-    const csv = generatedCsv.value;
+  function downloadXls() {
     lastExportedAt.value = new Date().toISOString();
+    const rows = buildEmaktabXlsRows(matchPairs.value, {
+      className: className.value,
+      subjectName: subjectName.value,
+      quarter: quarter.value,
+      date: new Date().toISOString().split('T')[0],
+    });
+    downloadXlsWorkbook(
+      `eMaktab_${className.value}_${subjectName.value}_CHSB.xls`,
+      rows,
+      'eMaktab Baholar'
+    );
+  }
 
-    if (typeof document !== 'undefined') {
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute(
-        'download',
-        `eMaktab_${className.value}_${subjectName.value}_CHSB.csv`
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    }
+  function downloadCsv() {
+    downloadXls();
   }
 
 
@@ -305,6 +306,7 @@ export const useEmaktabSyncStore = defineStore('emaktabSync', () => {
     updateThresholds,
     setFilter,
     copyClipboardGrades,
+    downloadXls,
     downloadCsv,
   };
 });

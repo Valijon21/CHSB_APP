@@ -6,6 +6,7 @@ import { useTeacherStore } from '../teacherStore';
 import { useAuthStore } from '../../auth/store/authStore';
 import { useOrganizationStore } from '../../organization/store/organizationStore';
 import { useToast } from '../../../shared/composables/useToast';
+import { downloadXlsWorkbook, type XlsRow } from '../../../shared/utils/xlsExport';
 import { getActivePinia } from 'pinia';
 
 const route = useRoute();
@@ -247,56 +248,46 @@ function toggleSort(field: 'studentName' | 'score' | 'percentage' | 'submittedAt
   }
 }
 
-// Download UTF-8 BOM CSV / Excel
+// Download Excel (.xls)
 function downloadCSV() {
   isDownloading.value = true;
   const headers = [
     '№',
-    'O\'quvchi F.I.SH.',
+    "O'quvchi F.I.SH.",
     'Sinf',
     'Roster Kodi',
     'CHSB Balli (Max 40)',
     'Foiz (%)',
     'Baho (5-ballik)',
     'Bilish (B / 17.5)',
-    'Qo\'llash (Q / 13.5)',
+    "Qo'llash (Q / 13.5)",
     'Mulohaza (M / 9.0)',
     'Topshirilgan Sana',
     'Holati',
   ];
 
-  const rows = processedRecords.value.map((r, idx) => [
+  const rows: XlsRow[] = processedRecords.value.map((r, idx) => [
     idx + 1,
-    `"${r.studentName}"`,
-    `"${r.className}"`,
-    `"${r.rosterCode}"`,
-    r.score.toFixed(1),
+    r.studentName,
+    r.className,
+    r.rosterCode,
+    Number(r.score.toFixed(1)),
     `${r.percentage}%`,
     r.grade5,
     r.cognitive.knowledge,
     r.cognitive.application,
     r.cognitive.reasoning,
-    `"${r.submittedAt.slice(0, 10)}"`,
-    `"${r.status}"`,
+    r.submittedAt.slice(0, 10),
+    r.status,
   ]);
 
-  const csvContent = [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n');
-  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', `CHSB_Rasmiy_Qaydnoma_${tenantSlug}_${new Date().toISOString().slice(0, 10)}.csv`);
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.addEventListener('click', (e) => {
-    if (typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom')) {
-      e.preventDefault();
-    }
-  });
-  link.click();
-  document.body.removeChild(link);
+  downloadXlsWorkbook(
+    `CHSB_Rasmiy_Qaydnoma_${tenantSlug}_${new Date().toISOString().slice(0, 10)}.xls`,
+    [headers, ...rows],
+    'Rasmiy Qaydnoma'
+  );
 
-  toast.success('CHSB rasmiy qaydnomasi Excel/CSV formatida yuklab olindi!', 'Eksport muvaffaqiyatli');
+  toast.success('CHSB rasmiy qaydnomasi Excel (.xls) formatida yuklab olindi!', 'Eksport muvaffaqiyatli');
 
   setTimeout(() => {
     isDownloading.value = false;
@@ -335,15 +326,15 @@ function printReport() {
           <span>👁️ {{ isPrintPreview ? 'Interaktiv Rejim' : 'A4 Ko\'rinishi' }}</span>
         </button>
 
-        <!-- Excel / CSV Export -->
+        <!-- Excel (.xls) Export -->
         <button
           type="button"
           @click="downloadCSV"
           :disabled="isDownloading"
-          aria-label="Excel va CSV formatida yuklab olish"
+          aria-label="Excel (.xls) formatida yuklab olish"
           class="px-4 py-2 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white font-semibold rounded-lg text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:bg-slate-400 min-h-[38px]"
         >
-          <span>📥 Excel (CSV)</span>
+          <span>📥 Excel (.xls)</span>
         </button>
 
         <!-- Print Action -->

@@ -50,6 +50,28 @@ const questions = computed<Question[]>(() => {
   return standard.value.sampleQuestions;
 });
 
+function _parseRawAnswerObject(q: Question): Record<string, unknown> | null {
+  const ansMap = props.result?.answers;
+  if (!ansMap) return null;
+  const raw = ansMap[q.id] ?? ansMap[String(q.order)];
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+}
+
+function getStudentAttachmentImage(q: Question): string | null {
+  const obj = _parseRawAnswerObject(q);
+  const img = obj?.attachmentImage;
+  return typeof img === 'string' && img.startsWith('data:image/') ? img : null;
+}
+
 function formatStudentAnswerForQuestion(q: Question, subId?: string): string {
   const ansMap = props.result?.answers;
   if (!ansMap) return "O'quvchi javobi saqlanmagan.";
@@ -57,25 +79,15 @@ function formatStudentAnswerForQuestion(q: Question, subId?: string): string {
   if (raw === undefined || raw === null || raw === '') {
     return "Javob kiritilmagan.";
   }
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (parsed && typeof parsed === 'object') {
-        if (subId && parsed[subId] !== undefined) return String(parsed[subId] || "Javob kiritilmagan.");
-        return Object.entries(parsed)
-          .map(([k, v]) => `${k}: ${String(v)}`)
-          .join(' | ');
-      }
-    } catch {
-      return raw;
+  const parsed = _parseRawAnswerObject(q);
+  if (parsed) {
+    if (subId && parsed[subId] !== undefined) return String(parsed[subId] || "Javob kiritilmagan.");
+    const textEntries = Object.entries(parsed).filter(([k]) => k !== 'attachmentImage');
+    if (textEntries.length === 0) {
+      return parsed.attachmentImage ? 'Rasm / chizma biriktirilgan.' : 'Javob kiritilmagan.';
     }
-    return raw;
-  }
-  if (typeof raw === 'object') {
-    const obj = raw as Record<string, unknown>;
-    if (subId && obj[subId] !== undefined) return String(obj[subId] || "Javob kiritilmagan.");
-    return Object.entries(obj)
-      .map(([k, v]) => `${k}: ${String(v)}`)
+    return textEntries
+      .map(([k, v]) => (k === 'general' ? String(v) : `${k}: ${String(v)}`))
       .join(' | ');
   }
   return String(raw);
@@ -299,9 +311,17 @@ function handleSave() {
               </div>
 
               <!-- Student Submitted Answer -->
-              <div class="text-[11px] text-slate-700 dark:text-slate-200 bg-teal-50/50 dark:bg-teal-950/30 p-2 rounded-lg border border-teal-200/60 dark:border-teal-800/60">
-                <span class="font-bold text-teal-800 dark:text-teal-300">O'quvchi javobi:</span>
-                <span class="ml-1 whitespace-pre-wrap">{{ formatStudentAnswerForQuestion(q, sub.id) }}</span>
+              <div class="text-[11px] text-slate-700 dark:text-slate-200 bg-teal-50/50 dark:bg-teal-950/30 p-2 rounded-lg border border-teal-200/60 dark:border-teal-800/60 space-y-2">
+                <div>
+                  <span class="font-bold text-teal-800 dark:text-teal-300">O'quvchi javobi:</span>
+                  <span class="ml-1 whitespace-pre-wrap">{{ formatStudentAnswerForQuestion(q, sub.id) }}</span>
+                </div>
+                <img
+                  v-if="getStudentAttachmentImage(q)"
+                  :src="getStudentAttachmentImage(q)!"
+                  alt="O'quvchi yechimi yoki chizmasi"
+                  class="max-h-48 rounded-lg border border-slate-200 dark:border-slate-700 bg-white object-contain"
+                />
               </div>
 
               <!-- Rubric standard description -->
@@ -370,9 +390,17 @@ function handleSave() {
 
           <!-- Single task evaluation pills (if no subquestions) -->
           <div v-else class="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-600/80 space-y-2">
-            <div class="text-[11px] text-slate-700 dark:text-slate-200 bg-teal-50/50 dark:bg-teal-950/30 p-2 rounded-lg border border-teal-200/60 dark:border-teal-800/60">
-              <span class="font-bold text-teal-800 dark:text-teal-300">O'quvchi javobi:</span>
-              <span class="ml-1 whitespace-pre-wrap">{{ formatStudentAnswerForQuestion(q) }}</span>
+            <div class="text-[11px] text-slate-700 dark:text-slate-200 bg-teal-50/50 dark:bg-teal-950/30 p-2 rounded-lg border border-teal-200/60 dark:border-teal-800/60 space-y-2">
+              <div>
+                <span class="font-bold text-teal-800 dark:text-teal-300">O'quvchi javobi:</span>
+                <span class="ml-1 whitespace-pre-wrap">{{ formatStudentAnswerForQuestion(q) }}</span>
+              </div>
+              <img
+                v-if="getStudentAttachmentImage(q)"
+                :src="getStudentAttachmentImage(q)!"
+                alt="O'quvchi yechimi yoki chizmasi"
+                class="max-h-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-white object-contain"
+              />
             </div>
             <div v-if="q.rubricCriteria && q.rubricCriteria.length > 0" class="text-[11px] text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200/60 dark:border-slate-700/60">
               <span class="font-bold text-teal-700 dark:text-teal-400">Mezon:</span>

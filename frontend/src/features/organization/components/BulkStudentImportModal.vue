@@ -666,25 +666,19 @@ function cleanPrefix(name: string): string {
 }
 
 function downloadSample() {
-  const content =
-    '\uFEFF' +
-    [
-      'F.I.SH,Jinsi,Tug\'ilgan sana',
-      'Olimov Jasurbek Anvarovich,M,2009-04-12',
-      'Aliyeva Madina Rustam qizi,F,2009-09-20',
-      'Boboyev Sardor Ilhomovich,M,2009-02-14',
-      'Karimova Dilnoza Alisher qizi,F,2009-11-05',
-    ].join('\r\n');
-
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', 'oquvchilar_shablon.csv');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  void import('../../../shared/utils/xlsExport').then(({ downloadXlsWorkbook }) => {
+    downloadXlsWorkbook(
+      'oquvchilar_shablon.xls',
+      [
+        ['T/r', 'F.I.SH', 'Jinsi', "Tug'ilgan sana"],
+        [1, 'Olimov Jasurbek Anvarovich', 'M', '2009-04-12'],
+        [2, 'Aliyeva Madina Rustam qizi', 'F', '2009-09-20'],
+        [3, 'Boboyev Sardor Ilhomovich', 'M', '2009-02-14'],
+        [4, 'Karimova Dilnoza Alisher qizi', 'F', '2009-11-05'],
+      ],
+      "O'quvchilar Shablon"
+    );
+  });
 }
 </script>
 

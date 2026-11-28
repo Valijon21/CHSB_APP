@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useTenantStore } from '../../tenant-context/tenantStore';
 import { useTeacherStore } from '../teacherStore';
 import { useToast } from '../../../shared/composables/useToast';
+import { downloadXlsWorkbook, type XlsRow } from '../../../shared/utils/xlsExport';
 import ClassScoreHistogram from './components/ClassScoreHistogram.vue';
 import ClassHonorRoll, { type TopPerformer, type NeedsSupportStudent } from './components/ClassHonorRoll.vue';
 import TablePagination from '../../../shared/components/TablePagination.vue';
@@ -247,40 +248,31 @@ function handleExportCSV() {
   if (!detail) return;
 
   const className = detail.classGroup.name;
-  const rows = [
+  const rows: XlsRow[] = [
     ['№', 'F.I.SH', 'Roster Kodi', 'Holati', 'Ball (40)', 'Foiz (%)', 'Baho', 'Topshirilgan Vaqt'],
   ];
 
   displayedStudents.value.forEach((item, idx) => {
     rows.push([
-      String(idx + 1),
-      `"${item.student.lastName} ${item.student.firstName} ${item.student.middleName || ''}"`,
+      idx + 1,
+      `${item.student.lastName} ${item.student.firstName} ${item.student.middleName || ''}`.trim(),
       item.student.rosterCode,
       item.student.status === 'eligible' ? 'Ruxsat berilgan' : 'Nofaol',
-      item.result ? String(item.result.score) : 'Topshirmagan',
+      item.result ? item.result.score : 'Topshirmagan',
       item.result ? `${item.result.percentage}%` : '-',
       item.grade || '-',
       item.result ? item.result.submittedAt : '-',
     ]);
   });
 
-  const csvContent = '\uFEFF' + rows.map((r) => r.join(',')).join('\r\n');
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  if (typeof window !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `CHSB_${className}_Natijalar_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (typeof window.URL.revokeObjectURL === 'function') {
-      window.URL.revokeObjectURL(url);
-    }
-  }
+  downloadXlsWorkbook(
+    `CHSB_${className}_Natijalar_${new Date().toISOString().slice(0, 10)}.xls`,
+    rows,
+    className
+  );
 
   toast.success(
-    `${className} sinfi bo'yicha ${displayedStudents.value.length} nafar o'quvchi ma'lumotlari CSV formatida yuklab olindi!`,
+    `${className} sinfi bo'yicha ${displayedStudents.value.length} nafar o'quvchi ma'lumotlari XLS formatida yuklab olindi!`,
     'Eksport Muvaffaqiyatli'
   );
 }
@@ -319,11 +311,11 @@ function handleExportCSV() {
           type="button"
           @click="handleExportCSV"
           :disabled="!teacherStore.classDetail || teacherStore.isLoading"
-          aria-label="Sinf natijalarini CSV faylga yuklab olish"
+          aria-label="Sinf natijalarini XLS faylga yuklab olish"
           class="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs cursor-pointer min-h-[36px] disabled:opacity-50"
         >
           <span>📥</span>
-          <span>CSV Yuklab Olish</span>
+          <span>XLS Yuklab Olish</span>
         </button>
       </div>
     </div>
