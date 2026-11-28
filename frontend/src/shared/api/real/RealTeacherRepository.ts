@@ -68,30 +68,37 @@ export class RealTeacherRepository implements TeacherRepository {
     }
   }
 
+  private mapAssessmentSummary(
+    a: BackendAssessmentItem,
+    fallback?: Partial<CreateAssessmentInput>
+  ): AssessmentSummary {
+    return {
+      id: a.id,
+      tenantId: a.tenantId || 'tenant-al-xorazmiy',
+      title: a.title,
+      subject: a.subject,
+      subjectCode: a.subjectCode || fallback?.subjectCode || undefined,
+      assessmentType: (a.assessmentType as AssessmentSummary['assessmentType']) || fallback?.assessmentType || 'CHSB',
+      grade: a.gradeLevel || fallback?.gradeLevel || 11,
+      quarter: a.quarter || fallback?.quarter || 1,
+      academicYear: a.academicYear || '2026-2027',
+      assessmentNumber: 1,
+      durationMinutes: a.durationMinutes || fallback?.durationMinutes || 45,
+      durationSeconds: (a.durationMinutes || fallback?.durationMinutes || 45) * 60,
+      questionCount: a.totalQuestions || fallback?.totalQuestions || 15,
+      maxScore: a.maxScore || fallback?.maxScore || 40,
+      targetGroup: a.targetGroup || fallback?.targetGroup || 'all',
+      hasPdf: Boolean(a.hasPdf),
+      sourcePdfName: a.sourcePdfName || undefined,
+      sourcePdfUrl: a.sourcePdfUrl || undefined,
+      status: (a.status === 'closed' || a.status === 'scheduled' ? a.status : 'available') as AssessmentSummary['status'],
+    };
+  }
+
   async getAssessments(tenantId: string): Promise<AssessmentSummary[]> {
     try {
       const list = await httpClient.get<BackendAssessmentItem[]>('/assessments', { params: { tenantId } });
-      return list.map((a) => ({
-        id: a.id,
-        tenantId: a.tenantId || tenantId || 'tenant-al-xorazmiy',
-        title: a.title,
-        subject: a.subject,
-        subjectCode: a.subjectCode || undefined,
-        assessmentType: (a.assessmentType as AssessmentSummary['assessmentType']) || 'CHSB',
-        grade: a.gradeLevel || 11,
-        quarter: a.quarter || 1,
-        academicYear: a.academicYear || '2026-2027',
-        assessmentNumber: 1,
-        durationMinutes: a.durationMinutes || 45,
-        durationSeconds: (a.durationMinutes || 45) * 60,
-        questionCount: a.totalQuestions || 15,
-        maxScore: a.maxScore || 40,
-        targetGroup: a.targetGroup || 'all',
-        hasPdf: Boolean(a.hasPdf),
-        sourcePdfName: a.sourcePdfName || undefined,
-        sourcePdfUrl: a.sourcePdfUrl || undefined,
-        status: (a.status === 'closed' || a.status === 'scheduled' ? a.status : 'available') as 'available' | 'scheduled' | 'closed',
-      }));
+      return list.map((a) => ({ ...this.mapAssessmentSummary(a), tenantId: a.tenantId || tenantId || 'tenant-al-xorazmiy' }));
     } catch {
       return [];
     }
@@ -100,27 +107,20 @@ export class RealTeacherRepository implements TeacherRepository {
   async createAssessment(input: CreateAssessmentInput): Promise<AssessmentSummary> {
     const { pdfFile: _pdfFile, ...payload } = input;
     const res = await httpClient.post<BackendAssessmentItem>('/assessments', payload);
-    return {
-      id: res.id,
-      tenantId: res.tenantId || 'tenant-al-xorazmiy',
-      title: res.title,
-      subject: res.subject,
-      subjectCode: res.subjectCode || input.subjectCode || undefined,
-      assessmentType: (res.assessmentType as AssessmentSummary['assessmentType']) || input.assessmentType || 'CHSB',
-      grade: res.gradeLevel || input.gradeLevel,
-      quarter: res.quarter || input.quarter || 1,
-      academicYear: res.academicYear || '2026-2027',
-      assessmentNumber: 1,
-      durationMinutes: res.durationMinutes || input.durationMinutes,
-      durationSeconds: (res.durationMinutes || input.durationMinutes) * 60,
-      questionCount: res.totalQuestions || input.totalQuestions,
-      maxScore: res.maxScore || input.maxScore,
-      targetGroup: res.targetGroup || input.targetGroup || 'all',
-      hasPdf: Boolean(res.hasPdf),
-      sourcePdfName: res.sourcePdfName || undefined,
-      sourcePdfUrl: res.sourcePdfUrl || undefined,
-      status: 'available' as const,
-    };
+    return this.mapAssessmentSummary(res, input);
+  }
+
+  async updateAssessment(
+    assessmentId: string,
+    input: Partial<CreateAssessmentInput>
+  ): Promise<AssessmentSummary> {
+    const { pdfFile: _pdfFile, ...payload } = input;
+    const res = await httpClient.patch<BackendAssessmentItem>(`/assessments/${assessmentId}`, payload);
+    return this.mapAssessmentSummary(res, input);
+  }
+
+  async deleteAssessment(assessmentId: string): Promise<void> {
+    await httpClient.delete(`/assessments/${assessmentId}`);
   }
 
   async uploadAssessmentPdf(assessmentId: string, file: File): Promise<AssessmentSummary> {

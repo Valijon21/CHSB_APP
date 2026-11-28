@@ -244,13 +244,33 @@ export const useTeacherStore = defineStore('teacher', () => {
     roster.value = roster.value.filter((r) => !set.has(r.id) && !set.has(r.rosterCode));
   }
 
+  function applyAssessmentSummaryUpdate(assessmentId: string, updated: AssessmentSummary): void {
+    const idx = assessments.value.findIndex((a) => a.id === assessmentId);
+    if (idx !== -1) {
+      assessments.value[idx] = { ...assessments.value[idx]!, ...updated };
+    }
+    if (assessmentDetail.value && assessmentDetail.value.summary.id === assessmentId) {
+      assessmentDetail.value = {
+        ...assessmentDetail.value,
+        summary: { ...assessmentDetail.value.summary, ...updated },
+      };
+    }
+  }
+
   async function createAssessment(input: CreateAssessmentInput): Promise<AssessmentSummary> {
     isLoading.value = true;
     errorMessage.value = null;
     try {
       let created = await api.teacher.createAssessment(input);
       if (input.pdfFile && api.teacher.uploadAssessmentPdf) {
-        created = await api.teacher.uploadAssessmentPdf(created.id, input.pdfFile);
+        try {
+          created = await api.teacher.uploadAssessmentPdf(created.id, input.pdfFile);
+        } catch (pdfErr) {
+          if (api.teacher.deleteAssessment) {
+            await api.teacher.deleteAssessment(created.id).catch(() => {});
+          }
+          throw pdfErr;
+        }
       }
       assessments.value.unshift(created);
       return created;
@@ -263,21 +283,39 @@ export const useTeacherStore = defineStore('teacher', () => {
     }
   }
 
+  async function updateAssessment(
+    assessmentId: string,
+    input: Partial<CreateAssessmentInput>
+  ): Promise<AssessmentSummary> {
+    if (!api.teacher.updateAssessment) {
+      throw new Error("Imtihonni tahrirlash xizmati mavjud emas.");
+    }
+    let updated = await api.teacher.updateAssessment(assessmentId, input);
+    if (input.pdfFile && api.teacher.uploadAssessmentPdf) {
+      updated = await api.teacher.uploadAssessmentPdf(assessmentId, input.pdfFile);
+    }
+    applyAssessmentSummaryUpdate(assessmentId, updated);
+    return updated;
+  }
+
+  async function deleteAssessment(assessmentId: string): Promise<void> {
+    if (!api.teacher.deleteAssessment) {
+      throw new Error("Imtihonni o'chirish xizmati mavjud emas.");
+    }
+    await api.teacher.deleteAssessment(assessmentId);
+    assessments.value = assessments.value.filter((a) => a.id !== assessmentId);
+    results.value = results.value.filter((r) => r.assessmentId !== assessmentId);
+    if (assessmentDetail.value?.summary.id === assessmentId) {
+      assessmentDetail.value = null;
+    }
+  }
+
   async function attachAssessmentPdf(assessmentId: string, file: File): Promise<AssessmentSummary> {
     if (!api.teacher.uploadAssessmentPdf) {
       throw new Error("PDF yuklash xizmati mavjud emas.");
     }
     const updated = await api.teacher.uploadAssessmentPdf(assessmentId, file);
-    const idx = assessments.value.findIndex((a) => a.id === assessmentId);
-    if (idx !== -1) {
-      assessments.value[idx] = { ...assessments.value[idx]!, ...updated };
-    }
-    if (assessmentDetail.value && assessmentDetail.value.summary.id === assessmentId) {
-      assessmentDetail.value = {
-        ...assessmentDetail.value,
-        summary: { ...assessmentDetail.value.summary, ...updated },
-      };
-    }
+    applyAssessmentSummaryUpdate(assessmentId, updated);
     return updated;
   }
 
@@ -418,6 +456,8 @@ export const useTeacherStore = defineStore('teacher', () => {
     studentSearchQuery,
     assessments,
     createAssessment,
+    updateAssessment,
+    deleteAssessment,
     attachAssessmentPdf,
     results,
     profile,

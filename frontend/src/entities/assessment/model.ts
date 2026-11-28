@@ -135,6 +135,7 @@ export interface CreateAssessmentInput {
   targetGroup?: string;
   code?: string;
   answerKey?: string;
+  allowPdfTemplate?: boolean;
   pdfFile?: File;
   questions?: Array<{
     prompt: string;

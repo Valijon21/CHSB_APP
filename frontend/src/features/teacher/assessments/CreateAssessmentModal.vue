@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { ref, toRef, computed } from 'vue';
+import { ref, toRef, computed, watch } from 'vue';
 import { useModalA11y } from '../../../shared/composables/useModalA11y';
 import { getActivePinia } from 'pinia';
 import { useOrganizationStore } from '../../organization/store/organizationStore';
-import type { CreateAssessmentInput } from '../../../entities/assessment/model';
+import type { AssessmentSummary, CreateAssessmentInput } from '../../../entities/assessment/model';
 import { getBsbStandardByGrade } from '../../../entities/assessment/officialBsbData';
 
-const props = defineProps<{
-  isOpen: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    isOpen: boolean;
+    editAssessment?: AssessmentSummary | null;
+  }>(),
+  {
+    editAssessment: null,
+  }
+);
 
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'create', input: CreateAssessmentInput): void;
+  (e: 'update', payload: { id: string; input: Partial<CreateAssessmentInput> }): void;
 }>();
+
+const isEditMode = computed(() => Boolean(props.editAssessment));
 
 const orgStore = getActivePinia() ? useOrganizationStore() : null;
 
@@ -57,8 +66,8 @@ const targetGroup = ref<string>('all');
 const errorMessage = ref<string | null>(null);
 const isSubmitting = ref<boolean>(false);
 
-// Question creation mode: Original Split-PDF mode is primary
-const questionMode = ref<'pdf' | 'auto' | 'custom'>('pdf');
+// Question creation mode: Original Split-PDF mode is primary (no fake auto-generated questions)
+const questionMode = ref<'pdf' | 'custom'>('pdf');
 const customQuestionsText = ref('');
 
 // Original PDF upload state (no client-side text extraction)
@@ -410,6 +419,36 @@ function handleSubmit() {
   let finalQuestions: CreateAssessmentInput['questions'] | undefined = undefined;
   let finalAnswerKey: string | undefined = undefined;
   let finalPdfFile: File | undefined = undefined;
+  let allowPdfTemplate = false;
+
+  if (isEditMode.value && props.editAssessment) {
+    if (assessmentType.value === 'CHSB' && Object.keys(chsbAnswerKeys.value).length > 0) {
+      const pairs: string[] = [];
+      for (let i = 1; i <= Number(totalQuestions.value); i++) {
+        pairs.push(`${i}-${chsbAnswerKeys.value[i] || 'A'}`);
+      }
+      finalAnswerKey = pairs.join(', ');
+    }
+    isSubmitting.value = true;
+    emit('update', {
+      id: props.editAssessment.id,
+      input: {
+        title: title.value.trim(),
+        subject: subject.value.trim(),
+        assessmentType: assessmentType.value,
+        gradeLevel: Number(gradeLevel.value),
+        quarter: Number(quarter.value),
+        durationMinutes: Number(durationMinutes.value),
+        maxScore: Number(maxScore.value),
+        targetGroup: targetGroup.value,
+        answerKey: finalAnswerKey,
+        pdfFile: selectedPdfFile.value || undefined,
+      },
+    });
+    resetForm();
+    emit('close');
+    return;
+  }
 
   if (questionMode.value === 'pdf') {
     if (!selectedPdfFile.value) {
@@ -418,6 +457,7 @@ function handleSubmit() {
       return;
     }
     finalPdfFile = selectedPdfFile.value;
+    allowPdfTemplate = true;
 
     if (assessmentType.value === 'CHSB') {
       if (totalQuestions.value < 1 || totalQuestions.value > 100) {
@@ -439,7 +479,7 @@ function handleSubmit() {
       finalQuestions = builtBsbQuestions;
       totalQuestions.value = builtBsbQuestions.length;
     }
-  } else if (questionMode.value === 'custom') {
+  } else {
     if (parsedQuestions.value.length === 0) {
       errorMessage.value = "Maxsus savollar rejimida kamida bitta to'liq test savoli (savol matni va kamida 2 ta variant) kiritilishi shart!";
       activeTab.value = 'questions';
@@ -447,11 +487,6 @@ function handleSubmit() {
     }
     finalQuestions = parsedQuestions.value;
     totalQuestions.value = parsedQuestions.value.length;
-  } else {
-    if (totalQuestions.value < 1 || totalQuestions.value > 100) {
-      errorMessage.value = "Savollar soni 1 dan 100 tagacha bo'lishi kerak!";
-      return;
-    }
   }
 
   isSubmitting.value = true;
@@ -466,6 +501,7 @@ function handleSubmit() {
     maxScore: Number(maxScore.value),
     targetGroup: targetGroup.value,
     answerKey: finalAnswerKey,
+    allowPdfTemplate,
     pdfFile: finalPdfFile,
     questions: finalQuestions,
   });
@@ -473,6 +509,36 @@ function handleSubmit() {
   resetForm();
   emit('close');
 }
+
+watch(
+  () => [props.isOpen, props.editAssessment] as const,
+  ([open, editItem]) => {
+    if (!open) return;
+    if (editItem) {
+      title.value = editItem.title;
+      subject.value = editItem.subject;
+      gradeLevel.value = editItem.grade;
+      quarter.value = editItem.quarter;
+      assessmentType.value =
+        editItem.assessmentType === 'BSB' || editItem.assessmentType === 'PROJECT'
+          ? editItem.assessmentType
+          : 'CHSB';
+      durationMinutes.value = editItem.durationMinutes;
+      totalQuestions.value = editItem.questionCount;
+      maxScore.value = editItem.maxScore;
+      targetGroup.value = editItem.targetGroup || 'all';
+      questionMode.value = 'pdf';
+      activeTab.value = 'params';
+      selectedPdfFile.value = null;
+      pdfFileName.value = editItem.sourcePdfName || '';
+      pdfFileSize.value = editItem.hasPdf ? 'Mavjud PDF' : '';
+      errorMessage.value = null;
+    } else {
+      resetForm();
+    }
+  },
+  { immediate: true }
+);
 
 function resetForm() {
   title.value = '';
@@ -513,10 +579,10 @@ function resetForm() {
             <svg class="w-5 h-5 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            Yangi Imtihon Qo'shish ({{ assessmentType }})
+            {{ isEditMode ? `Imtihonni Tahrirlash (${assessmentType})` : `Yangi Imtihon Qo'shish (${assessmentType})` }}
           </h3>
           <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            O'qituvchilar uchun asl PDF yoki raqamli baholash topshirig'ini yaratish
+            {{ isEditMode ? "Imtihon parametrlarini, javob kalitini yoki PDF hujjatini yangilash" : "O'qituvchilar uchun asl PDF yoki real test topshirig'ini yaratish" }}
           </p>
         </div>
 
@@ -764,9 +830,9 @@ function resetForm() {
 
         <!-- TAB 2: PDF VA JAVOBLAR VARAQASI -->
         <div v-show="activeTab === 'questions'" class="space-y-3.5">
-          <div>
+          <div v-if="!isEditMode">
             <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">Imtihon shakli:</label>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label
                 :class="[
                   'p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition',
@@ -790,21 +856,6 @@ function resetForm() {
               <label
                 :class="[
                   'p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition',
-                  questionMode === 'auto'
-                    ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/40 text-slate-700 dark:text-slate-300'
-                ]"
-              >
-                <input type="radio" value="auto" v-model="questionMode" class="mt-0.5 text-teal-600" />
-                <div>
-                  <span class="font-bold block text-xs">Standart Shablon</span>
-                  <span class="text-[11px] text-slate-500 dark:text-slate-400">Avtomatik {{ totalQuestions }} ta test</span>
-                </div>
-              </label>
-
-              <label
-                :class="[
-                  'p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition',
                   questionMode === 'custom'
                     ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 shadow-xs'
                     : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/40 text-slate-700 dark:text-slate-300'
@@ -812,8 +863,10 @@ function resetForm() {
               >
                 <input type="radio" value="custom" v-model="questionMode" class="mt-0.5 text-teal-600" />
                 <div>
-                  <span class="font-bold block text-xs">Matn Orqali</span>
-                  <span class="text-[11px] text-slate-500 dark:text-slate-400">Nusxalangan matn</span>
+                  <span class="font-bold block text-xs">✍️ Matn Orqali</span>
+                  <span class="text-[11px] text-slate-500 dark:text-slate-400 leading-tight block mt-0.5">
+                    Tayyor savollar matnini kiritish
+                  </span>
                 </div>
               </label>
             </div>
@@ -1039,7 +1092,7 @@ function resetForm() {
           </div>
 
           <!-- CUSTOM QUESTIONS TEXTAREA MODE -->
-          <div v-else-if="questionMode === 'custom'" class="space-y-2">
+          <div v-else class="space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-bold text-slate-700 dark:text-slate-300">
                 Savollar matni (Aniqlangan: <strong class="text-teal-700 dark:text-teal-300">{{ parsedQuestions.length }} ta</strong>)
@@ -1063,10 +1116,6 @@ function resetForm() {
               💡 Har bir savol raqam bilan boshlanishi (`1.`, `2.`), variantlar `A)`, `B)`, `C)`, `D)` shaklida va to'g'ri javob `Javob: B` deb ko'rsatilishi kerak.
             </p>
           </div>
-
-          <div v-else class="p-3 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-xl text-teal-800 dark:text-teal-300 text-[11px] leading-relaxed">
-            ℹ️ Avtomatik rejimda fan standarti bo'yicha Bloom taksonomiyasiga (Bilish, Qo'llash, Mulohaza) mos {{ totalQuestions }} ta test topshirig'i generatsiya qilinadi.
-          </div>
         </div>
 
         <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-700">
@@ -1083,7 +1132,7 @@ function resetForm() {
             :disabled="isSubmitting"
             class="px-5 py-2 rounded-xl bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 min-h-[38px]"
           >
-            <span>Yangi Imtihonni Saqlash</span>
+            <span>{{ isEditMode ? "O'zgarishlarni Saqlash" : 'Yangi Imtihonni Saqlash' }}</span>
           </button>
         </div>
       </form>

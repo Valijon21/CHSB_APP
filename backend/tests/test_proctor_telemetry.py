@@ -40,6 +40,7 @@ def test_proctor_events_live_sessions_and_actions(
             "quarter": 1,
             "totalQuestions": 2,
             "maxScore": 10.0,
+            "allowPdfTemplate": True,
         },
     ).json()
 

@@ -18,6 +18,8 @@ const tenantStore = useTenantStore();
 
 const isThresholdsModalOpen = ref<boolean>(false);
 const selectedGroup = ref<'ALL' | '1-guruh' | '2-guruh'>('ALL');
+const selectedClassId = ref<string>('AUTO_GRADE');
+const isCsvUploadOpen = ref<boolean>(false);
 
 function loadGroupCandidates() {
   const assessmentId = (route?.params?.assessmentId as string) || 'asm-algebra-01';
@@ -25,32 +27,43 @@ function loadGroupCandidates() {
     (a) => a.id === assessmentId || a.title.includes(assessmentId)
   );
 
-  // Respect assessment targetGroup on initial load if not explicitly switched
   const groupLabel = selectedGroup.value === 'ALL' ? 'Butun sinf' : selectedGroup.value;
 
-  // Only match results belonging to THIS assessment (never bleed results from other exams)
-  const matchingResults = teacherStore.results.filter((r) => r.assessmentId === assessmentId);
+  const matchingResults = teacherStore.results.filter(
+    (r) =>
+      r.assessmentId === assessmentId ||
+      (asm && r.assessmentId === asm.id) ||
+      (asm?.title && r.assessmentTitle === asm.title)
+  );
 
   const gradeClasses = asm
     ? teacherStore.classes.filter((c) => c.grade === asm.grade)
     : teacherStore.classes;
-  const gradeClassIds = new Set(gradeClasses.map((c) => c.id));
-  const gradeClassMap = new Map(gradeClasses.map((c) => [c.id, c.name]));
+  const allClassMap = new Map(teacherStore.classes.map((c) => [c.id, c.name]));
 
-  const targetStudents = teacherStore.roster.filter((s) => {
-    if (asm && gradeClassIds.size > 0 && !gradeClassIds.has(s.classGroupId)) {
-      return false;
+  // Pull students directly from O'quvchilar / Sinflar (no re-upload needed!)
+  let targetStudents = teacherStore.roster;
+  if (selectedClassId.value !== 'ALL_CLASSES') {
+    if (selectedClassId.value === 'AUTO_GRADE') {
+      if (asm && gradeClasses.length > 0) {
+        const gradeClassIds = new Set(gradeClasses.map((c) => c.id));
+        targetStudents = teacherStore.roster.filter((s) => gradeClassIds.has(s.classGroupId));
+      } else if (teacherStore.roster.length > 0) {
+        // Fallback to all roster students when exam grade has no dedicated class record yet
+        targetStudents = teacherStore.roster;
+      }
+    } else {
+      targetStudents = teacherStore.roster.filter((s) => s.classGroupId === selectedClassId.value);
     }
-    if (asm && gradeClassIds.size === 0) {
-      return false;
-    }
-    if (selectedGroup.value === 'ALL') return true;
-    return (s.group || '1-guruh') === selectedGroup.value;
-  });
+  }
+
+  if (selectedGroup.value !== 'ALL') {
+    targetStudents = targetStudents.filter((s) => (s.group || '1-guruh') === selectedGroup.value);
+  }
 
   const targetIds = new Set(targetStudents.map((s) => s.id));
   const groupFilteredResults =
-    targetStudents.length > 0
+    targetStudents.length > 0 && matchingResults.some((r) => targetIds.has(r.rosterRecordId))
       ? matchingResults.filter((r) => targetIds.has(r.rosterRecordId))
       : matchingResults;
 
@@ -64,11 +77,18 @@ function loadGroupCandidates() {
     status: 'submitted',
   }));
 
-  const activeClassName = asm
-    ? `${asm.grade}-sinf (${groupLabel})`
-    : gradeClasses[0]?.name
-      ? `${gradeClasses[0].name} (${groupLabel})`
-      : `Sinf (${groupLabel})`;
+  const selectedClassName =
+    selectedClassId.value !== 'AUTO_GRADE' && selectedClassId.value !== 'ALL_CLASSES'
+      ? allClassMap.get(selectedClassId.value)
+      : undefined;
+
+  const activeClassName = selectedClassName
+    ? `${selectedClassName} (${groupLabel})`
+    : asm
+      ? `${asm.grade}-sinf (${groupLabel})`
+      : gradeClasses[0]?.name
+        ? `${gradeClasses[0].name} (${groupLabel})`
+        : `Sinf (${groupLabel})`;
   const activeSubject = asm ? asm.subject : 'Fan';
   const activeQuarter = asm ? asm.quarter : 1;
 
@@ -87,7 +107,7 @@ function loadGroupCandidates() {
       const emkId = s.emaktabId || s.rosterCode;
       csvLines.push(`${idx + 1},${emkId},${fullName},M`);
     });
-    const firstClass = gradeClassMap.get(targetStudents[0]!.classGroupId) || activeClassName;
+    const firstClass = selectedClassName || allClassMap.get(targetStudents[0]!.classGroupId) || activeClassName;
     store.importRosterFromText(csvLines.join('\n'), firstClass);
   } else {
     store.emaktabStudents = [];
@@ -190,13 +210,27 @@ function goBack() {
           <span class="text-teal-700 dark:text-teal-400">eMaktab Sinxronizatsiyasi</span>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
           <h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
             eMaktab (Kundalik) Baholarni O'tkazish
           </h1>
           <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
             {{ store.className }} &bull; {{ store.subjectName }}
           </span>
+
+          <!-- Sinfni Sinflar / O'quvchilar ro'yxatidan tanlash -->
+          <select
+            v-model="selectedClassId"
+            @change="loadGroupCandidates"
+            aria-label="Sinfni tanlash"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+          >
+            <option value="AUTO_GRADE">Avtomatik (O'quvchilar bazasidan)</option>
+            <option value="ALL_CLASSES">Barcha sinflar ({{ teacherStore.roster.length }} o'quvchi)</option>
+            <option v-for="cls in teacherStore.classes" :key="cls.id" :value="cls.id">
+              {{ cls.name }} ({{ cls.grade }}-sinf)
+            </option>
+          </select>
 
           <!-- Guruh tanlash tugmalari -->
           <div class="inline-flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
@@ -255,18 +289,28 @@ function goBack() {
     </div>
 
     <!-- eMaktab Maqsadi va Avtomatik Holat Banneri -->
-    <div class="p-4 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 text-xs leading-relaxed flex items-start gap-3">
-      <span class="text-lg">💡</span>
-      <div class="space-y-1">
-        <h4 class="font-bold text-slate-900 dark:text-white">eMaktab (kundalik.com) Sinxronizatsiyasi Haqida:</h4>
-        <p class="text-slate-600 dark:text-slate-300">
-          Ushbu sahifa CHSB imtihon baholarini davlat <strong>eMaktab (kundalik.com)</strong> elektron jurnaliga 1-bosishda (Ctrl+V yoki CSV orqali) ko'chirib o'tkazish uchun xizmat qiladi. Sinfingizdagi barcha o'quvchilar va ularning baholari pastdagi solishtirish jadvalida avtomatik shakllantirilgan. Agar jurnal formatidagi alohida faylni solishtirmoqchi bo'lsangiz, quyidagi yuklash kartasidan foydalanishingiz mumkin.
-        </p>
+    <div class="p-4 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 text-xs leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <span class="text-lg">💡</span>
+        <div class="space-y-1">
+          <h4 class="font-bold text-slate-900 dark:text-white">O'quvchilar va Sinflar Bazasi bilan Avtomatik Sinxronizatsiya</h4>
+          <p class="text-slate-600 dark:text-slate-300">
+            O'quvchilar ro'yxati <strong>O'quvchilar / Sinflar</strong> sahifasidan avtomatik olinadi — qayta fayl yuklash shart emas. Yuqoridan kerakli sinf va guruhni tanlab, baholarni 1-bosishda <strong>eMaktab</strong> jurnaliga ko'chiring.
+          </p>
+        </div>
       </div>
+
+      <button
+        type="button"
+        @click="isCsvUploadOpen = !isCsvUploadOpen"
+        class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-teal-200 dark:border-teal-700 text-teal-800 dark:text-teal-300 font-semibold text-xs shrink-0 hover:bg-teal-100/60 dark:hover:bg-slate-700 transition cursor-pointer"
+      >
+        {{ isCsvUploadOpen ? "CSV yuklashni yopish" : "📁 Qo'shimcha eMaktab CSV solishtirish" }}
+      </button>
     </div>
 
-    <!-- 1. Ro'yxatni yuklash qismi (Roster Upload) -->
-    <RosterUploadCard @import-roster="handleImportRoster" />
+    <!-- Ixtiyoriy CSV Yuklash Qismi (Faqat kerak bo'lganda ochiladi) -->
+    <RosterUploadCard v-if="isCsvUploadOpen" @import-roster="handleImportRoster" />
 
     <!-- 2. Statistika va Asosiy Amallar Paneli (Sync Actions Bar) -->
     <SyncActionsBar

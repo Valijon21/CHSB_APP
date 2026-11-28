@@ -69,7 +69,7 @@ function makeChsbPdfAssessment(hasPdf = true): Assessment {
         order: 1,
         cognitiveLevel: '(B)',
         points: 20,
-        blocks: [{ type: 'paragraph', text: '1-savol' }],
+        blocks: [{ type: 'paragraph', text: hasPdf ? '1-savol' : 'Axborotning eng kichik birligi?' }],
         options: [
           { id: 'opt-a', label: 'A', text: 'A' },
           { id: 'opt-b', label: 'B', text: 'B' },
@@ -82,7 +82,7 @@ function makeChsbPdfAssessment(hasPdf = true): Assessment {
         order: 2,
         cognitiveLevel: '(Q)',
         points: 20,
-        blocks: [{ type: 'paragraph', text: '2-savol' }],
+        blocks: [{ type: 'paragraph', text: hasPdf ? '2-savol' : 'RAM qanday xotira turi?' }],
         options: [
           { id: 'opt-a', label: 'A', text: 'A' },
           { id: 'opt-b', label: 'B', text: 'B' },
@@ -202,5 +202,22 @@ describe('Split-Screen Original PDF Workspace', () => {
     expect(emittedBsb).toBeTruthy();
     expect(emittedBsb![0]![0]).toBe('q-bsb-1');
     expect(JSON.parse(String(emittedBsb![0]![1]))['q1-a']).toBe('Toza yozma javob');
+  });
+
+  it('blocks rendering fake placeholder questions when no PDF is attached', () => {
+    const store = useAssessmentStore();
+    const fakeAsm = makeChsbPdfAssessment(false);
+    fakeAsm.questions[0]!.options = [
+      { id: 'opt-a', label: 'A', text: "To'g'ri javob varianti" },
+      { id: 'opt-b', label: 'B', text: "Noto'g'ri chalg'ituvchi variant 1" },
+    ];
+    store.assessment = fakeAsm;
+
+    const wrapper = mount(AssessmentWorkspaceView, {
+      global: { stubs: { QuestionBlockRenderer: true } },
+    });
+
+    expect(wrapper.text()).toContain('Ushbu imtihon uchun hali asl PDF fayl biriktirilmagan');
+    expect(wrapper.text()).not.toContain("Noto'g'ri chalg'ituvchi variant 1");
   });
 });

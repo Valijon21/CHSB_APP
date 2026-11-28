@@ -58,6 +58,21 @@ function handleBsbAnswerUpdate(serializedVal: string) {
 
 const isSplitPdfMode = computed(() => Boolean(assessmentStore.assessment?.hasPdf));
 
+const isMissingRealContent = computed(() => {
+  const asm = assessmentStore.assessment;
+  if (!asm || asm.hasPdf) return false;
+  if (!asm.questions || asm.questions.length === 0) return true;
+  return asm.questions.some((q) => {
+    const text = (q.blocks?.[0]?.type === 'paragraph' ? q.blocks[0].text : '') || '';
+    const hasFakeOption = (q.options || []).some((opt) =>
+      /to'g'ri javob varianti|chalg'ituvchi variant/i.test(opt.text || '')
+    );
+    const hasFakePrompt = /bo'yicha\s+\d+-sinf\s+test\s+topshirig'i/i.test(text);
+    const isBareStub = /^\d+-(savol|topshiriq)$/i.test(text.trim()) && (!q.subQuestions || q.subQuestions.length === 0);
+    return hasFakeOption || hasFakePrompt || isBareStub;
+  });
+});
+
 function isBsbTask(q: Question | null | undefined): boolean {
   if (!q) return false;
   return Boolean(
@@ -233,8 +248,36 @@ async function handleFinish() {
       </button>
     </div>
 
+    <!-- Missing PDF / Placeholder Prevention Guard -->
+    <div
+      v-if="isMissingRealContent"
+      class="bg-white dark:bg-slate-800 rounded-2xl border border-amber-200 dark:border-amber-800/70 p-8 sm:p-12 text-center space-y-4 shadow-xs max-w-2xl mx-auto my-6"
+      role="alert"
+    >
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-2xl">
+        📄
+      </div>
+      <div class="space-y-1.5">
+        <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+          Ushbu imtihon uchun hali asl PDF fayl biriktirilmagan
+        </h3>
+        <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+          To'qima yoki namunaviy testlar ko'rsatilmaydi. O'qituvchi imtihonga asl PDF hujjatini yuklagandan so'ng topshiriqlar avtomatik ochiladi.
+        </p>
+      </div>
+      <div>
+        <button
+          type="button"
+          @click="router.back()"
+          class="px-5 py-2.5 rounded-xl bg-teal-800 hover:bg-teal-900 text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+        >
+          ← Orqaga qaytish
+        </button>
+      </div>
+    </div>
+
     <!-- Split-Screen Original PDF + Answer Sheet Mode -->
-    <div v-if="isSplitPdfMode" class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
+    <div v-else-if="isSplitPdfMode" class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
       <div class="md:col-span-7 min-w-0">
         <PdfDocumentPane
           :assessment-id="assessmentStore.assessment.id"

@@ -86,3 +86,62 @@ def test_schema_sync_includes_assessment_pdf_columns():
     assert cols[("assessments", "source_pdf_data")] == ("BYTEA", "BLOB")
     assert ("assessments", "source_pdf_name") in cols
     assert ("assessments", "source_pdf_size") in cols
+
+
+def test_assessment_edit_delete_and_reject_empty_fake_exam(
+    client: TestClient,
+    teacher_headers: dict[str, str],
+):
+    # Reject empty / fake template creation when neither questions nor PDF/answerKey provided
+    bad_res = client.post(
+        "/api/v1/assessments",
+        headers=teacher_headers,
+        json={
+            "title": "Toqima test",
+            "subject": "Matematika",
+            "gradeLevel": 10,
+            "quarter": 1,
+            "assessmentType": "CHSB",
+            "totalQuestions": 15,
+            "maxScore": 40.0,
+        },
+    )
+    assert bad_res.status_code == 400
+
+    # Create a real PDF-mode assessment
+    uid = uuid.uuid4().hex[:6].upper()
+    create_res = client.post(
+        "/api/v1/assessments",
+        headers=teacher_headers,
+        json={
+            "code": f"BSB-CRUD-{uid}",
+            "title": "Tahrirlanadigan BSB",
+            "subject": "Informatika",
+            "gradeLevel": 9,
+            "quarter": 1,
+            "assessmentType": "BSB",
+            "totalQuestions": 5,
+            "maxScore": 50.0,
+            "allowPdfTemplate": True,
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    asm_id = create_res.json()["id"]
+
+    # Edit via PATCH
+    patch_res = client.patch(
+        f"/api/v1/assessments/{asm_id}",
+        headers=teacher_headers,
+        json={"title": "Yangilangan 9-sinf BSB", "durationMinutes": 45},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    assert patch_res.json()["title"] == "Yangilangan 9-sinf BSB"
+    assert patch_res.json()["durationMinutes"] == 45
+
+    # Delete via DELETE
+    del_res = client.delete(f"/api/v1/assessments/{asm_id}", headers=teacher_headers)
+    assert del_res.status_code == 200, del_res.text
+    assert del_res.json()["success"] is True
+
+    get_after = client.get(f"/api/v1/assessments/{asm_id}", headers=teacher_headers)
+    assert get_after.status_code == 404

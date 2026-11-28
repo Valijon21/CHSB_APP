@@ -147,6 +147,7 @@ def test_attempt_absence_and_reopen_lifecycle(
             "quarter": 1,
             "totalQuestions": 1,
             "maxScore": 10.0,
+            "allowPdfTemplate": True,
         },
     )
     assert asm_resp.status_code == 200
@@ -221,6 +222,7 @@ def test_quarter_100_point_gradebook_aggregates_fb_bsb_chsb(
             "assessmentType": "CHSB",
             "totalQuestions": 1,
             "maxScore": 40.0,
+            "allowPdfTemplate": True,
         },
     )
     assert chsb_resp.status_code == 200
@@ -252,6 +254,7 @@ def test_quarter_100_point_gradebook_aggregates_fb_bsb_chsb(
             "assessmentType": "BSB",
             "totalQuestions": 1,
             "maxScore": 50.0,
+            "allowPdfTemplate": True,
         },
     )
     assert bsb_resp.status_code == 200
@@ -326,6 +329,7 @@ def test_project_type_strict_subject_formative_and_student_answers_payload(
             "assessmentType": "PROJECT",
             "totalQuestions": 1,
             "maxScore": 25.0,
+            "allowPdfTemplate": True,
         },
     )
     assert proj_resp.status_code == 200, proj_resp.text

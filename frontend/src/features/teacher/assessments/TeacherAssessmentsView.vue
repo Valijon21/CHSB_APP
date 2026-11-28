@@ -5,7 +5,7 @@ import { useTenantStore } from '../../tenant-context/tenantStore';
 import { useTeacherStore } from '../teacherStore';
 import { useToast } from '../../../shared/composables/useToast';
 import CreateAssessmentModal from './CreateAssessmentModal.vue';
-import type { CreateAssessmentInput } from '../../../entities/assessment/model';
+import type { AssessmentSummary, CreateAssessmentInput } from '../../../entities/assessment/model';
 
 const route = useRoute();
 const tenantStore = useTenantStore();
@@ -14,9 +14,11 @@ const toast = useToast();
 
 const tenantSlug = (route.params.tenantSlug as string) || 'al-xorazmiy';
 const isCreateModalOpen = ref(false);
+const editingAssessment = ref<AssessmentSummary | null>(null);
 const pdfUploadInputRef = ref<HTMLInputElement | null>(null);
 const targetPdfAssessmentId = ref<string | null>(null);
 const uploadingPdfAssessmentId = ref<string | null>(null);
+const deletingAssessmentId = ref<string | null>(null);
 
 onMounted(async () => {
   await tenantStore.loadTenant(tenantSlug);
@@ -26,6 +28,21 @@ onMounted(async () => {
   await teacherStore.loadTeacherData(tenantId);
 });
 
+function openCreateModal() {
+  editingAssessment.value = null;
+  isCreateModalOpen.value = true;
+}
+
+function openEditModal(asm: AssessmentSummary) {
+  editingAssessment.value = asm;
+  isCreateModalOpen.value = true;
+}
+
+function closeAssessmentModal() {
+  isCreateModalOpen.value = false;
+  editingAssessment.value = null;
+}
+
 async function handleCreateAssessment(input: CreateAssessmentInput) {
   try {
     const created = await teacherStore.createAssessment(input);
@@ -33,6 +50,33 @@ async function handleCreateAssessment(input: CreateAssessmentInput) {
   } catch (err: unknown) {
     const msg = (err as Error)?.message || "Imtihon yaratishda xatolik yuz berdi.";
     toast.error(msg, 'Xatolik');
+  }
+}
+
+async function handleUpdateAssessment(payload: { id: string; input: Partial<CreateAssessmentInput> }) {
+  try {
+    const updated = await teacherStore.updateAssessment(payload.id, payload.input);
+    toast.success(`"${updated.title}" yangilandi!`, 'Imtihon tahrirlandi');
+  } catch (err: unknown) {
+    const msg = (err as Error)?.message || "Imtihonni tahrirlashda xatolik yuz berdi.";
+    toast.error(msg, 'Xatolik');
+  }
+}
+
+async function handleDeleteAssessment(asm: AssessmentSummary) {
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    const ok = window.confirm(`"${asm.title}" imtihoni va unga bog'liq barcha natijalar o'chirilsinmi?`);
+    if (!ok) return;
+  }
+  deletingAssessmentId.value = asm.id;
+  try {
+    await teacherStore.deleteAssessment(asm.id);
+    toast.success(`"${asm.title}" o'chirildi.`, "Imtihon o'chirildi");
+  } catch (err: unknown) {
+    const msg = (err as Error)?.message || "Imtihonni o'chirishda xatolik yuz berdi.";
+    toast.error(msg, 'Xatolik');
+  } finally {
+    deletingAssessmentId.value = null;
   }
 }
 
@@ -78,7 +122,7 @@ async function handleAttachPdfSelected(event: Event) {
       <div class="flex items-center gap-2">
         <button
           type="button"
-          @click="isCreateModalOpen = true"
+          @click="openCreateModal"
           aria-label="Yangi imtihon qo'shish"
           class="px-4 py-2 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white font-bold rounded-lg text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer min-h-[38px]"
         >
@@ -133,6 +177,13 @@ async function handleAttachPdfSelected(event: Event) {
               :title="asm.sourcePdfName || 'Asl PDF biriktirilgan'"
             >
               📄 PDF
+            </span>
+            <span
+              v-else
+              class="px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+              title="Hali PDF biriktirilmagan"
+            >
+              ⚠️ PDF yo'q
             </span>
           </div>
 
@@ -201,6 +252,29 @@ async function handleAttachPdfSelected(event: Event) {
             >
               Tahlilni ko'rish →
             </router-link>
+
+            <button
+              type="button"
+              @click="openEditModal(asm)"
+              aria-label="Imtihonni tahrirlash"
+              class="px-3 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-lg font-semibold transition text-xs min-h-[38px] flex items-center gap-1 cursor-pointer"
+              title="Imtihonni tahrirlash"
+            >
+              <span>✏️</span>
+              <span>Tahrirlash</span>
+            </button>
+
+            <button
+              type="button"
+              @click="handleDeleteAssessment(asm)"
+              :disabled="deletingAssessmentId === asm.id"
+              aria-label="Imtihonni o'chirish"
+              class="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg font-semibold transition text-xs min-h-[38px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Imtihonni o'chirish"
+            >
+              <span>🗑️</span>
+              <span>{{ deletingAssessmentId === asm.id ? "O'chirilmoqda..." : "O'chirish" }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -215,11 +289,13 @@ async function handleAttachPdfSelected(event: Event) {
       class="hidden"
     />
 
-    <!-- Create Assessment Modal -->
+    <!-- Create / Edit Assessment Modal -->
     <CreateAssessmentModal
       :is-open="isCreateModalOpen"
-      @close="isCreateModalOpen = false"
+      :edit-assessment="editingAssessment"
+      @close="closeAssessmentModal"
       @create="handleCreateAssessment"
+      @update="handleUpdateAssessment"
     />
   </div>
 </template>

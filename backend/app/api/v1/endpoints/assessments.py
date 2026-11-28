@@ -71,7 +71,22 @@ class AssessmentCreate(BaseModel):
     targetGroup: str = Field(default="all")
     code: str | None = None
     answerKey: dict | str | None = None
+    allowPdfTemplate: bool = False
     questions: list[dict] | None = None
+
+
+class AssessmentUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=3)
+    subject: str | None = Field(default=None, min_length=2)
+    subjectCode: str | None = None
+    gradeLevel: int | None = Field(default=None, ge=1, le=11)
+    quarter: int | None = Field(default=None, ge=1, le=4)
+    academicYear: str | None = None
+    assessmentType: str | None = None
+    durationMinutes: int | None = Field(default=None, ge=10, le=180)
+    maxScore: float | None = Field(default=None, ge=1.0)
+    targetGroup: str | None = None
+    answerKey: dict | str | None = None
 
 
 def _parse_answer_key_map(raw_key: dict | str | None) -> dict[int, str]:
@@ -171,6 +186,14 @@ async def create_assessment(
     asm_type = payload.assessmentType.upper() if payload.assessmentType else "CHSB"
     if asm_type not in {"CHSB", "BSB", "PRACTICAL", "PROJECT"}:
         raise HTTPException(status_code=400, detail="Noto'g'ri baholash turi (CHSB, BSB, PRACTICAL, PROJECT).")
+
+    has_questions = bool(payload.questions and len(payload.questions) > 0)
+    has_answer_key = bool(payload.answerKey)
+    if not has_questions and not has_answer_key and not payload.allowPdfTemplate:
+        raise HTTPException(
+            status_code=400,
+            detail="PDF fayl biriktirilmasdan bo'sh yoki to'qima test yaratib bo'lmaydi. Asl PDF yoki real savollar kiriting.",
+        )
 
     # Generate unique code if not provided
     code = payload.code
@@ -360,6 +383,87 @@ async def get_assessment_pdf(
             "Cache-Control": "private, max-age=300",
         },
     )
+
+
+async def _find_assessment_or_404(db: Prisma, assessment_id: str):
+    assessment = await db.assessment.find_first(
+        where={
+            "OR": [
+                {"id": assessment_id},
+                {"code": assessment_id},
+                {"code": assessment_id.upper()},
+                {"code": assessment_id.lower()},
+            ]
+        }
+    )
+    if not assessment:
+        raise HTTPException(status_code=404, detail="Baholash topilmadi.")
+    return assessment
+
+
+@router.patch("/assessments/{assessment_id}")
+async def update_assessment(
+    assessment_id: str,
+    payload: AssessmentUpdate,
+    _actor: Actor = Depends(STAFF_ACCESS),
+    db: Prisma = Depends(get_prisma),
+):
+    assessment = await _find_assessment_or_404(db, assessment_id)
+    update_data: dict = {}
+    if payload.title is not None:
+        update_data["title"] = payload.title.strip()
+    if payload.subject is not None:
+        update_data["subject"] = payload.subject.strip()
+    if payload.subjectCode is not None:
+        update_data["subjectCode"] = payload.subjectCode
+    if payload.gradeLevel is not None:
+        update_data["gradeLevel"] = payload.gradeLevel
+    if payload.quarter is not None:
+        update_data["quarter"] = payload.quarter
+    if payload.academicYear is not None:
+        update_data["academicYear"] = payload.academicYear
+    if payload.assessmentType is not None:
+        asm_type = payload.assessmentType.upper()
+        if asm_type not in {"CHSB", "BSB", "PRACTICAL", "PROJECT"}:
+            raise HTTPException(status_code=400, detail="Noto'g'ri baholash turi.")
+        update_data["assessmentType"] = asm_type
+    if payload.durationMinutes is not None:
+        update_data["durationMinutes"] = payload.durationMinutes
+    if payload.maxScore is not None:
+        update_data["maxScore"] = payload.maxScore
+    if payload.targetGroup is not None:
+        update_data["targetGroup"] = payload.targetGroup
+
+    updated = (
+        await db.assessment.update(where={"id": assessment.id}, data=update_data)
+        if update_data
+        else assessment
+    )
+
+    if payload.answerKey is not None:
+        key_map = _parse_answer_key_map(payload.answerKey)
+        existing_qs = await db.question.find_many(where={"assessmentId": assessment.id})
+        for q in existing_qs:
+            if q.questionNumber in key_map:
+                await db.question.update(
+                    where={"id": q.id},
+                    data={"correctOptionId": key_map[q.questionNumber]},
+                )
+
+    return _format_assessment_summary(updated)
+
+
+@router.delete("/assessments/{assessment_id}")
+async def delete_assessment(
+    assessment_id: str,
+    _actor: Actor = Depends(STAFF_ACCESS),
+    db: Prisma = Depends(get_prisma),
+):
+    assessment = await _find_assessment_or_404(db, assessment_id)
+    await db.question.delete_many(where={"assessmentId": assessment.id})
+    await db.assessmentattempt.delete_many(where={"assessmentId": assessment.id})
+    await db.assessment.delete(where={"id": assessment.id})
+    return {"success": True, "id": assessment.id}
 
 class QuestionUpdate(BaseModel):
     prompt: str | None = None

@@ -59,7 +59,11 @@ describe('TASK-EM.7: Integrated EmaktabSyncView & End-to-End Flow', () => {
       },
     });
 
-    // Switch to textarea tab
+    // Expand optional CSV uploader, then switch to textarea tab
+    const csvToggleBtn = wrapper.findAll('button').find((b) => b.text().includes("Qo'shimcha eMaktab CSV"));
+    expect(csvToggleBtn).toBeDefined();
+    await csvToggleBtn!.trigger('click');
+
     const textTabBtn = wrapper.findAll('button').find((b) => b.text().includes('Matn nusxasi'));
     expect(textTabBtn).toBeDefined();
     await textTabBtn!.trigger('click');

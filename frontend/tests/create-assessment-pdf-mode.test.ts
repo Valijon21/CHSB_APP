@@ -80,4 +80,42 @@ describe('CreateAssessmentModal Original PDF Mode', () => {
     expect(payload.questions[0]!.taskType).toBe('subquestions');
     expect(payload.questions[0]!.subQuestions?.map((s) => s.label)).toEqual(['a)', 'b)', 'c)']);
   });
+
+  it('does not include fake Standart Shablon auto generator and supports editAssessment mode', async () => {
+    const wrapper = mount(CreateAssessmentModal, {
+      props: {
+        isOpen: true,
+        editAssessment: {
+          id: 'asm-1',
+          tenantId: 'tenant-al-xorazmiy',
+          title: 'Eski nom',
+          subject: 'Matematika',
+          assessmentType: 'CHSB',
+          grade: 10,
+          quarter: 1,
+          assessmentNumber: 1,
+          durationMinutes: 40,
+          durationSeconds: 2400,
+          questionCount: 15,
+          maxScore: 40,
+          targetGroup: 'all',
+          hasPdf: true,
+          sourcePdfName: '10-sinf.pdf',
+          status: 'available',
+        },
+      },
+    });
+
+    expect(wrapper.find('input[value="auto"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Imtihonni Tahrirlash');
+
+    const titleInput = wrapper.find('input[placeholder*="Masalan"]');
+    await titleInput.setValue('Yangilangan nom');
+    await wrapper.find('form').trigger('submit');
+
+    const emittedUpdate = wrapper.emitted('update');
+    expect(emittedUpdate).toBeTruthy();
+    expect((emittedUpdate![0]![0] as { id: string; input: { title: string } }).id).toBe('asm-1');
+    expect((emittedUpdate![0]![0] as { id: string; input: { title: string } }).input.title).toBe('Yangilangan nom');
+  });
 });

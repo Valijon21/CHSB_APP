@@ -21,6 +21,8 @@ export interface TeacherRepository {
   getRoster(tenantId: string, classGroupId?: string): Promise<StudentRosterRecord[]>;
   getAssessments(tenantId: string): Promise<AssessmentSummary[]>;
   createAssessment(input: CreateAssessmentInput): Promise<AssessmentSummary>;
+  updateAssessment?(assessmentId: string, input: Partial<CreateAssessmentInput>): Promise<AssessmentSummary>;
+  deleteAssessment?(assessmentId: string): Promise<void>;
   uploadAssessmentPdf?(assessmentId: string, file: File): Promise<AssessmentSummary>;
   getResults(tenantId: string): Promise<AssessmentResult[]>;
   gradeResult?(attemptId: string, input: GradeResultInput): Promise<AssessmentResult>;
