@@ -76,3 +76,13 @@ def test_upload_and_stream_original_assessment_pdf_and_answer_key(
         )
         assert stu_pdf.status_code == 200
         assert stu_pdf.content == sample_pdf
+
+
+def test_schema_sync_includes_assessment_pdf_columns():
+    from backend.app.db.schema_sync import _REQUIRED_COLUMNS
+
+    cols = {(table, col): (pg_def, sqlite_def) for table, col, pg_def, sqlite_def in _REQUIRED_COLUMNS}
+    assert ("assessments", "source_pdf_data") in cols
+    assert cols[("assessments", "source_pdf_data")] == ("BYTEA", "BLOB")
+    assert ("assessments", "source_pdf_name") in cols
+    assert ("assessments", "source_pdf_size") in cols
