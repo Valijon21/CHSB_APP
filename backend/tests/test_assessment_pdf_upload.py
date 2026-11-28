@@ -145,3 +145,75 @@ def test_assessment_edit_delete_and_reject_empty_fake_exam(
 
     get_after = client.get(f"/api/v1/assessments/{asm_id}", headers=teacher_headers)
     assert get_after.status_code == 404
+
+
+def test_teacher_assessment_ownership_isolation(
+    client: TestClient,
+    teacher_headers: dict[str, str],
+):
+    # Create a second teacher in the same tenant via admin login
+    admin_res = client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin_ax", "password": "Secret123!"},
+    )
+    assert admin_res.status_code == 200, admin_res.text
+    admin_headers = {"Authorization": f"Bearer {admin_res.json()['access_token']}"}
+
+    uid = uuid.uuid4().hex[:6].upper()
+    second_teacher_res = client.post(
+        "/api/v1/teachers",
+        headers=admin_headers,
+        json={
+            "schoolId": "school-ax-1",
+            "tenantSlug": "al-xorazmiy",
+            "fullName": f"Boshqa Oqituvchi {uid}",
+            "subject": "Fizika",
+            "qualification": "oliy",
+            "assignedClassIds": [],
+            "phone": "+998901112233",
+            "username": f"teacher2_{uid.lower()}",
+            "password": "Secret123!",
+        },
+    )
+    assert second_teacher_res.status_code == 200, second_teacher_res.text
+
+    login2 = client.post(
+        "/api/v1/auth/login",
+        json={"username": f"teacher2_{uid.lower()}", "password": "Secret123!"},
+    )
+    assert login2.status_code == 200, login2.text
+    t2_headers = {"Authorization": f"Bearer {login2.json()['access_token']}"}
+
+    # Teacher 1 creates an assessment
+    c1 = client.post(
+        "/api/v1/assessments",
+        headers=teacher_headers,
+        json={
+            "code": f"OWN-T1-{uid}",
+            "title": "T1 Maxsus Imtihon",
+            "subject": "Informatika",
+            "gradeLevel": 10,
+            "quarter": 1,
+            "assessmentType": "BSB",
+            "totalQuestions": 2,
+            "maxScore": 50.0,
+            "allowPdfTemplate": True,
+        },
+    )
+    assert c1.status_code == 200, c1.text
+    t1_asm_id = c1.json()["id"]
+
+    # Teacher 1 sees it; Teacher 2 does NOT see it in catalog
+    t1_ids = {a["id"] for a in client.get("/api/v1/assessments", headers=teacher_headers).json()}
+    t2_ids = {a["id"] for a in client.get("/api/v1/assessments", headers=t2_headers).json()}
+    assert t1_asm_id in t1_ids
+    assert t1_asm_id not in t2_ids
+
+    # Teacher 2 cannot read detail, stats, edit, or delete Teacher 1's assessment
+    assert client.get(f"/api/v1/assessments/{t1_asm_id}", headers=t2_headers).status_code == 403
+    assert client.get(f"/api/v1/assessments/{t1_asm_id}/stats", headers=t2_headers).status_code == 403
+    assert client.patch(f"/api/v1/assessments/{t1_asm_id}", headers=t2_headers, json={"title": "Buzish"}).status_code == 403
+    assert client.delete(f"/api/v1/assessments/{t1_asm_id}", headers=t2_headers).status_code == 403
+
+    # Cleanup
+    assert client.delete(f"/api/v1/assessments/{t1_asm_id}", headers=teacher_headers).status_code == 200

@@ -128,11 +128,27 @@ def _parse_json_value(raw: object, default):
         return default
 
 
+def assert_assessment_access(assessment, actor: Actor) -> None:
+    """Restrict TEACHER mutations/reads to assessments they created; allow students and school/regional admins."""
+    asm_tenant = getattr(assessment, "tenantId", None)
+    if asm_tenant:
+        assert_tenant_ownership(asm_tenant, actor)
+    if actor.is_student or actor.role in {"SCHOOL_ADMIN", "REGIONAL_INSPECTOR", "SUPER_ADMIN"}:
+        return
+    if getattr(assessment, "createdById", None) != actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Siz faqat o'zingiz yaratgan imtihonlarni ko'rishingiz va boshqarishingiz mumkin.",
+        )
+
+
 def _format_assessment_summary(a) -> dict:
     has_pdf = bool(getattr(a, "sourcePdfName", None) or getattr(a, "sourcePdfData", None))
     return {
         "id": a.id,
         "code": a.code,
+        "tenantId": getattr(a, "tenantId", None),
+        "createdById": getattr(a, "createdById", None),
         "title": a.title,
         "subject": a.subject,
         "subjectCode": getattr(a, "subjectCode", None),
@@ -157,30 +173,44 @@ async def get_assessments(
     group: str | None = None,
     assessmentType: str | None = None,
     quarter: int | None = None,
-    _actor: Actor = Depends(get_current_actor),
+    actor: Actor = Depends(get_current_actor),
     db: Prisma = Depends(get_prisma),
 ):
-    where_clause: dict = {}
+    conditions: list[dict] = []
+    if not actor.is_regional:
+        conditions.append({"OR": [{"tenantId": actor.tenant_id}, {"tenantId": None}]})
+    elif tenantId:
+        conditions.append({"OR": [{"tenantId": tenantId}, {"tenantId": None}]})
+
+    if not actor.is_student and actor.role == "TEACHER":
+        conditions.append({"createdById": actor.id})
+
     if group and group != "all":
-        where_clause["OR"] = [
-            {"targetGroup": "all"},
-            {"targetGroup": group},
-            {"targetGroup": None},
-        ]
+        conditions.append(
+            {
+                "OR": [
+                    {"targetGroup": "all"},
+                    {"targetGroup": group},
+                    {"targetGroup": None},
+                ]
+            }
+        )
     if assessmentType:
-        where_clause["assessmentType"] = assessmentType.upper()
+        conditions.append({"assessmentType": assessmentType.upper()})
     if quarter is not None:
-        where_clause["quarter"] = quarter
+        conditions.append({"quarter": quarter})
+
+    where_clause = {"AND": conditions} if conditions else None
     assessments = await db.assessment.find_many(
-        where=where_clause if where_clause else None,
-        order={"code": "asc"}
+        where=where_clause,
+        order={"code": "asc"},
     )
     return [_format_assessment_summary(a) for a in assessments]
 
 @router.post("/assessments")
 async def create_assessment(
     payload: AssessmentCreate,
-    _actor: Actor = Depends(STAFF_ACCESS),
+    actor: Actor = Depends(STAFF_ACCESS),
     db: Prisma = Depends(get_prisma),
 ):
     asm_type = payload.assessmentType.upper() if payload.assessmentType else "CHSB"
@@ -203,6 +233,12 @@ async def create_assessment(
 
     existing = await db.assessment.find_unique(where={"code": code})
     if existing:
+        existing_owner = getattr(existing, "createdById", None)
+        if existing_owner and existing_owner != actor.id and actor.role == "TEACHER":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu kodli imtihon allaqachon mavjud. Boshqa kod tanlang.",
+            )
         return _format_assessment_summary(existing)
 
     assessment_id = f"asm-{code.lower()}"
@@ -211,6 +247,8 @@ async def create_assessment(
         data={
             "id": assessment_id,
             "code": code,
+            "tenantId": actor.tenant_id,
+            "createdById": actor.id,
             "title": payload.title,
             "subject": payload.subject,
             "subjectCode": payload.subjectCode,
@@ -313,21 +351,11 @@ MAX_PDF_BYTES = 15 * 1024 * 1024
 async def upload_assessment_pdf(
     assessment_id: str,
     file: UploadFile = File(...),
-    _actor: Actor = Depends(STAFF_ACCESS),
+    actor: Actor = Depends(STAFF_ACCESS),
     db: Prisma = Depends(get_prisma),
 ):
-    assessment = await db.assessment.find_first(
-        where={
-            "OR": [
-                {"id": assessment_id},
-                {"code": assessment_id},
-                {"code": assessment_id.upper()},
-                {"code": assessment_id.lower()},
-            ]
-        }
-    )
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Baholash topilmadi.")
+    assessment = await _find_assessment_or_404(db, assessment_id)
+    assert_assessment_access(assessment, actor)
 
     file_bytes = await file.read()
     if not file_bytes:
@@ -356,7 +384,7 @@ async def upload_assessment_pdf(
 @router.get("/assessments/{assessment_id}/pdf")
 async def get_assessment_pdf(
     assessment_id: str,
-    _actor: Actor = Depends(get_current_actor),
+    actor: Actor = Depends(get_current_actor),
     db: Prisma = Depends(get_prisma),
 ):
     assessment = await db.assessment.find_first(
@@ -371,6 +399,7 @@ async def get_assessment_pdf(
     )
     if not assessment or not getattr(assessment, "sourcePdfData", None):
         raise HTTPException(status_code=404, detail="Ushbu imtihon uchun PDF fayl biriktirilmagan.")
+    assert_assessment_access(assessment, actor)
 
     raw_pdf = assessment.sourcePdfData
     pdf_bytes = raw_pdf.decode() if hasattr(raw_pdf, "decode") else bytes(raw_pdf)
@@ -405,10 +434,11 @@ async def _find_assessment_or_404(db: Prisma, assessment_id: str):
 async def update_assessment(
     assessment_id: str,
     payload: AssessmentUpdate,
-    _actor: Actor = Depends(STAFF_ACCESS),
+    actor: Actor = Depends(STAFF_ACCESS),
     db: Prisma = Depends(get_prisma),
 ):
     assessment = await _find_assessment_or_404(db, assessment_id)
+    assert_assessment_access(assessment, actor)
     update_data: dict = {}
     if payload.title is not None:
         update_data["title"] = payload.title.strip()
@@ -456,10 +486,11 @@ async def update_assessment(
 @router.delete("/assessments/{assessment_id}")
 async def delete_assessment(
     assessment_id: str,
-    _actor: Actor = Depends(STAFF_ACCESS),
+    actor: Actor = Depends(STAFF_ACCESS),
     db: Prisma = Depends(get_prisma),
 ):
     assessment = await _find_assessment_or_404(db, assessment_id)
+    assert_assessment_access(assessment, actor)
     await db.question.delete_many(where={"assessmentId": assessment.id})
     await db.assessmentattempt.delete_many(where={"assessmentId": assessment.id})
     await db.assessment.delete(where={"id": assessment.id})
@@ -480,9 +511,11 @@ async def update_question(
     assessment_id: str,
     question_id: str,
     payload: QuestionUpdate,
-    _actor: Actor = Depends(STAFF_ACCESS),
+    actor: Actor = Depends(STAFF_ACCESS),
     db: Prisma = Depends(get_prisma),
 ):
+    assessment = await _find_assessment_or_404(db, assessment_id)
+    assert_assessment_access(assessment, actor)
     update_data = {}
     if payload.prompt is not None:
         update_data["prompt"] = payload.prompt
@@ -526,6 +559,7 @@ async def get_assessment_by_id(
     )
     if not assessment:
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
+    assert_assessment_access(assessment, actor)
 
     questions = sorted(assessment.questions, key=lambda q: q.questionNumber)
     formatted_questions = []
@@ -594,6 +628,7 @@ async def get_assessment_stats(
     )
     if not assessment:
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
+    assert_assessment_access(assessment, actor)
 
     effective_tenant_id = actor.tenant_id if not actor.is_regional else (tenantId or actor.tenant_id)
     if not actor.is_regional and tenantId:
@@ -694,6 +729,8 @@ async def create_attempt(
     )
     if not assessment:
         raise HTTPException(status_code=404, detail="Baholash testi topilmadi.")
+    if getattr(assessment, "tenantId", None):
+        assert_tenant_ownership(assessment.tenantId, actor)
 
     # Check targetGroup restriction if set
     target_grp = getattr(assessment, "targetGroup", "all") or "all"
@@ -987,6 +1024,8 @@ async def get_result_by_attempt(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Boshqa o'quvchi natijasini ko'rish taqiqlangan.")
     if result.student:
         assert_tenant_ownership(result.student.tenantId, actor)
+    if result.attempt and result.attempt.assessment:
+        assert_assessment_access(result.attempt.assessment, actor)
 
     return _format_result_row(result)
 
@@ -1006,6 +1045,12 @@ async def get_results_by_tenant(
         },
         order={"submittedAt": "desc"},
     )
+    if actor.role == "TEACHER":
+        results = [
+            r
+            for r in results
+            if r.attempt and r.attempt.assessment and getattr(r.attempt.assessment, "createdById", None) == actor.id
+        ]
     return [_format_result_row(r) for r in results]
 
 
@@ -1027,6 +1072,8 @@ async def grade_assessment_result(
         raise HTTPException(status_code=404, detail="Baholanadigan natija topilmadi.")
     if result.student:
         assert_tenant_ownership(result.student.tenantId, actor)
+    if result.attempt and result.attempt.assessment:
+        assert_assessment_access(result.attempt.assessment, actor)
 
     if payload.score > result.maxScore:
         raise HTTPException(status_code=400, detail=f"Ball maksimal balldan ({result.maxScore}) oshib ketdi.")

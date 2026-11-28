@@ -112,6 +112,8 @@ model Student {
 model Assessment {
   id              String   @id @default(uuid())
   code            String   @unique
+  tenantId        String?  @map("tenant_id")
+  createdById     String?  @map("created_by_id")
   title           String
   subject         String
   subjectCode     String?  @map("subject_code")

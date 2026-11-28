@@ -24,6 +24,8 @@ _REQUIRED_COLUMNS: list[tuple[str, str, str, str]] = [
     ("assessments", "source_pdf_data", "BYTEA", "BLOB"),
     ("assessments", "source_pdf_name", "TEXT", "TEXT"),
     ("assessments", "source_pdf_size", "INTEGER", "INTEGER"),
+    ("assessments", "tenant_id", "TEXT", "TEXT"),
+    ("assessments", "created_by_id", "TEXT", "TEXT"),
     ("questions", "task_type", "TEXT NOT NULL DEFAULT 'multiple_choice'", "TEXT NOT NULL DEFAULT 'multiple_choice'"),
     ("questions", "sub_questions_json", "TEXT NOT NULL DEFAULT '[]'", "TEXT NOT NULL DEFAULT '[]'"),
     ("questions", "rubric_json", "TEXT NOT NULL DEFAULT '[]'", "TEXT NOT NULL DEFAULT '[]'"),

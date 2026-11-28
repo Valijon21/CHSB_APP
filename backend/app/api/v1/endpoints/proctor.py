@@ -13,6 +13,7 @@ from backend.app.core.dependencies import (
 )
 from backend.app.db.prisma import get_prisma
 from backend.app.services.grading import calculate_grade5
+from backend.app.api.v1.endpoints.assessments import assert_assessment_access
 from prisma import Prisma
 
 router = APIRouter(prefix="/proctor", tags=["Proctoring"])
@@ -127,6 +128,7 @@ async def get_live_sessions(
     )
     if not assessment:
         return {"sessions": [], "events": []}
+    assert_assessment_access(assessment, actor)
 
     effective_tenant_id = actor.tenant_id
     if tenantId:
