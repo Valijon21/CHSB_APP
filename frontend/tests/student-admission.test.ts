@@ -99,6 +99,19 @@ describe('Phase 3 — Student Roster Admission Flow', () => {
       expect(admissionStore.status).toBe('error');
       expect(admissionStore.errorMessage).toBe("Ma'lumotlar mos kelmadi.");
     });
+
+    it('blocks confirmIdentity with a clear message when no assessment is assigned to student class', async () => {
+      const admissionStore = useStudentAdmissionStore();
+      await admissionStore.lookup('al-xorazmiy', 'STU-1101');
+      if (admissionStore.currentMatch) {
+        admissionStore.currentMatch.availableAssessmentIds = [];
+      }
+
+      const confirmed = admissionStore.confirmIdentity();
+      expect(confirmed).toBe(false);
+      expect(admissionStore.activeAssessmentId).toBeNull();
+      expect(admissionStore.errorMessage).toContain('biriktirilmagan');
+    });
   });
 });
 

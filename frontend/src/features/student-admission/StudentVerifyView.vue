@@ -166,13 +166,28 @@ function cancel() {
         </div>
       </div>
 
+      <!-- No assessment assigned notice -->
+      <div
+        v-else-if="!isLoadingAssessments"
+        class="mb-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs space-y-1"
+        role="alert"
+      >
+        <p class="font-bold">⚠️ Sizning sinfingizga hali imtihon biriktirilmagan</p>
+        <p class="leading-relaxed">
+          Hozircha <strong>{{ admissionStore.currentMatch.className }}</strong>
+          <span v-if="admissionStore.currentMatch.group"> ({{ admissionStore.currentMatch.group }})</span>
+          uchun faol imtihon yaratilmagan. O'qituvchingiz imtihon yaratib PDF yuklaganidan so'ng qayta urinib ko'ring.
+        </p>
+      </div>
+
       <div class="space-y-2">
         <button
           @click="confirmIdentity"
+          :disabled="candidateAssessments.length === 0 || isLoadingAssessments"
           aria-label="Shaxsni tasdiqlash va imtihonga o'tish"
-          class="w-full py-2.5 px-4 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 text-white font-medium rounded-xl transition shadow-xs cursor-pointer text-sm min-h-[42px]"
+          class="w-full py-2.5 px-4 bg-teal-800 hover:bg-teal-900 active:bg-teal-950 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-medium rounded-xl transition shadow-xs cursor-pointer text-sm min-h-[42px]"
         >
-          Ha, bu men — Imtihonga o'tish
+          {{ candidateAssessments.length === 0 ? "Imtihon biriktirilmagan" : "Ha, bu men — Imtihonga o'tish" }}
         </button>
         <button
           @click="cancel"

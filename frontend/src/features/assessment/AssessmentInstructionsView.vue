@@ -18,7 +18,8 @@ const assessmentId = (route.params.assessmentId as string) || 'chsb-inf-11-q1';
 
 const isStarting = ref(false);
 const isRulesAgreed = ref(false);
-const isLoadingOverview = ref(true);
+const isLoadingOverview = ref(false);
+const hasLoadedOverview = ref(false);
 
 onMounted(async () => {
   isLoadingOverview.value = true;
@@ -30,6 +31,7 @@ onMounted(async () => {
     await assessmentStore.loadAssessmentOverview(tenantId, assessmentId);
   } finally {
     isLoadingOverview.value = false;
+    hasLoadedOverview.value = true;
   }
 });
 
@@ -92,7 +94,34 @@ async function startExam() {
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 space-y-6 transition-colors font-sans">
+  <div
+    v-if="hasLoadedOverview && !assessmentStore.assessment"
+    class="max-w-xl mx-auto bg-white dark:bg-slate-800 rounded-3xl border border-amber-200 dark:border-amber-800/70 p-8 sm:p-10 text-center space-y-4 shadow-xs"
+    role="alert"
+  >
+    <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-2xl">
+      📋
+    </div>
+    <div class="space-y-1.5">
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white">
+        Sinfingizga faol imtihon biriktirilmagan
+      </h2>
+      <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+        {{ assessmentStore.errorMessage || "Ushbu imtihon topilmadi yoki sizning sinfingiz uchun hali yaratilmagan. O'qituvchingiz imtihon yaratganidan so'ng qayta kirib ko'ring." }}
+      </p>
+    </div>
+    <div>
+      <button
+        type="button"
+        @click="router.push(`/t/${tenantSlug}/student`)"
+        class="px-5 py-2.5 rounded-xl bg-teal-800 hover:bg-teal-900 text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+      >
+        ← O'quvchi kirish sahifasiga qaytish
+      </button>
+    </div>
+  </div>
+
+  <div v-else class="max-w-2xl mx-auto bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 space-y-6 transition-colors font-sans">
     
     <!-- Assessment Header -->
     <div class="border-b border-slate-100 dark:border-slate-700/80 pb-5">

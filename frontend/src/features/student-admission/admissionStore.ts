@@ -53,12 +53,20 @@ export const useStudentAdmissionStore = defineStore('studentAdmission', () => {
       return false;
     }
 
-    confirmedStudent.value = currentMatch.value;
-    const available = currentMatch.value.availableAssessmentIds;
-    activeAssessmentId.value =
+    const available = currentMatch.value.availableAssessmentIds || [];
+    const chosenId =
       (selectedAssessmentId && available.includes(selectedAssessmentId) ? selectedAssessmentId : null) ??
       available[0] ??
-      'chsb-inf-11-q1';
+      null;
+
+    if (!chosenId) {
+      errorMessage.value = "Sizning sinfingiz yoki guruhingiz uchun hozircha faol imtihon biriktirilmagan.";
+      activeAssessmentId.value = null;
+      return false;
+    }
+
+    confirmedStudent.value = currentMatch.value;
+    activeAssessmentId.value = chosenId;
     status.value = 'admitted';
     return true;
   }

@@ -257,6 +257,7 @@ export const useAssessmentStore = defineStore('assessment', () => {
 
   async function loadAssessmentOverview(tenantId: string, assessmentId: string): Promise<Assessment | null> {
     errorMessage.value = null;
+    assessment.value = null;
     try {
       let data = await api.assessment.getAssessmentById(tenantId, assessmentId);
       if (!data) {
@@ -266,6 +267,8 @@ export const useAssessmentStore = defineStore('assessment', () => {
       }
       if (data) {
         assessment.value = data;
+      } else {
+        errorMessage.value = "Ushbu imtihon topilmadi yoki sinfingizga biriktirilmagan.";
       }
       return data;
     } catch {
